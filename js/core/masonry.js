@@ -1,0 +1,432 @@
+/* 建築表面：磚、石、灰泥、木板、瓦、鐵件、鋪石，以及看得到室內的窗戶。只在寫實畫質使用 */
+'use strict';
+
+/* 每個零件可以標上一種表面。合併成一個模型後，著色器依標記決定畫法，不必拆成很多材質 */
+const SK = { plaster: 1, brick: 2, stone: 3, wood: 4, tile: 5, iron: 6, flag: 7, sett: 8, lap: 9, board: 10, tactile: 11, match: 12, paint: 14, leaf: 15, road: 16, gravel: 17, glass: 20 };
+/* 這幾種沿著零件本身的長邊取樣；其他的沿著整棟建築取樣，相鄰的牆面才接得起來 */
+const OWN_GRAIN = new Set([SK.wood, SK.iron, SK.paint, SK.leaf, SK.glass]);
+
+/* 依顏色替零件標上表面。map 是 {顏色: 表面}，def 是沒列到的顏色 */
+function skinOf(A, map, def) {
+  
+  return (g, c, ...at) => {
+    if (g.userData.skin === undefined) { const k = map[c]; g.userData.skin = k === undefined ? def : k; }
+    return A(g, c, ...at);
+  };
+}
+const as = (k, g) => { g.userData.skin = k; return g; };
+
+/* surf = (沿牆的公尺數, 高度的公尺數, 表面種類, 離地高度)；窗戶則是 (左右, 上下, 半寬, 半高 + 16 × 編號) */
+let pieceNo = 0;
+function bakeSkin(g, k) {
+  if (!g.attributes.normal) g.computeVertexNormals();
+  const p = g.attributes.position, n = g.attributes.normal, o = new Float32Array(p.count * 4), no = ++pieceNo;
+  if (OWN_GRAIN.has(k)) {
+    g.computeBoundingBox();
+    const lo = g.boundingBox.min.toArray(), hi = g.boundingBox.max.toArray(), s = lo.map((v, i) => hi[i] - v);
+    if (k === SK.glass) {
+      const h = s[0] < s[2] ? 2 : 0, ch = (lo[h] + hi[h]) / 2, cy = (lo[1] + hi[1]) / 2;
+      for (let i = 0; i < p.count; i++) o.set([(h ? p.getZ(i) : p.getX(i)) - ch, p.getY(i) - cy, s[h] < 0.2 || Math.abs(h ? n.getX(i) : n.getZ(i)) > 0.5 ? s[h] / 2 : 0, s[1] / 2 + 16 * (no % 900)], i * 4);
+    } else {
+      const l = s.indexOf(Math.max(...s)), a = (l + 1) % 3, b = (l + 2) % 3, shift = (no * 0.618) % 1;
+      for (let i = 0; i < p.count; i++) { const q = [p.getX(i), p.getY(i), p.getZ(i)]; o.set([q[a] + q[b] + shift * 3, q[l] + shift * 7, k, 9], i * 4); }
+    }
+  } else {
+    const round = g.type === 'CylinderGeometry' && g.parameters.radialSegments >= 8 && g.attributes.uv;
+    const girth = round ? Math.PI * (g.parameters.radiusTop + g.parameters.radiusBottom) : 0;
+    for (let i = 0; i < p.count; i++) {
+      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i), f = Math.hypot(nx, nz);
+      if (f < 0.5) o.set([x, z, k, 9], i * 4);
+      else if (round) o.set([round.getX(i) * girth, y, k, y], i * 4);
+      else o.set([(x * nz - z * nx) / f, y / f, k, y], i * 4);
+    }
+  }
+  g.setAttribute('surf', new THREE.BufferAttribute(o, 4));
+}
+
+/* 六層貼圖：0 灰泥 1 磚 2 砌石 3 木紋 4 石板 5 小方石。R 高低、G 深淺、B 細顆粒、A 接縫 */
+const SKIN_TEX = (() => {
+  const S = 512, data = new Uint8Array(S * S * 4 * 6), rnd = mulberry32(7741);
+  const wide = tileNoise(S, 6, 5, 811), mid = tileNoise(S, 28, 4, 457), fine = tileNoise(S, 96, 2, 139);
+  const at = (n, x, y) => n[((y % S + S) % S) * S + (x % S + S) % S];
+  const put = (l, x, y, r, g, b, a) => { const i = (l * S * S + y * S + x) * 4; data[i] = clamp(r, 0, 1) * 255; data[i + 1] = clamp(g, 0, 1) * 255; data[i + 2] = clamp(b, 0, 1) * 255; data[i + 3] = clamp(a, 0, 1) * 255; };
+  /* 一排排長短不一的石塊；回傳每一排的高度與切點（公尺），整張貼圖寬 size 公尺 */
+  const courses = (heights, lo, hi, size) => { let y = 0; return heights.map(h => { const cut = []; let x = rnd() * lo; while (x < size - lo * 0.6) { cut.push(x); x += lo + rnd() * (hi - lo); } const r = { y, h, cut, tone: cut.map(() => rnd()) }; y += h; return r; }); };
+  const block = (rows, size, X, Y) => {
+    const r = rows.find(q => Y < q.y + q.h) || rows[rows.length - 1], n = r.cut.length;
+    let i = n - 1; for (let k = 0; k < n; k++) if (X >= r.cut[k]) i = k;
+    if (X < r.cut[0]) i = n - 1;
+    const x0 = r.cut[i] - (X < r.cut[0] ? size : 0), x1 = (i === n - 1 ? r.cut[0] + size : r.cut[i + 1]) - (X < r.cut[0] ? size : 0);
+    return [Math.min(X - x0, x1 - X, Y - r.y, r.y + r.h - Y), r.tone[i]];
+  };
+  const ash = courses([0.34, 0.26, 0.32, 0.28], 0.38, 0.78, 2.4).concat([]), ash2 = courses([0.3, 0.34, 0.27, 0.29], 0.38, 0.78, 2.4).map(r => ({ ...r, y: r.y + 1.2 }));
+  const wall = ash.concat(ash2), flags = courses([0.45, 0.6, 0.4, 0.55, 0.4], 0.5, 0.95, 2.4);
+  for (let y = 0; y < S; y++) for (let x = 0; x < S; x++) {
+    const w = at(wide, x, y), m = at(mid, x, y), f = at(fine, x, y);
+    /* 灰泥：抹刀的起伏與細裂紋 */
+    const crack = 1 - smooth(0, 0.011, Math.abs(at(wide, x + 131, y + 57) + 0.13 * (m - 0.5) - 0.5));
+    put(0, x, y, 0.5 + 0.7 * (m - 0.5) + 0.35 * (f - 0.5) - 0.25 * crack, w, f, crack * smooth(0.5, 0.62, at(wide, x + 300, y + 211)));
+    /* 磚：四塊一排、八排，交錯半塊 */
+    { const row = y >> 6, lx = (x + (row & 1) * 64) & 127, ly = y & 63;
+      const d = Math.min(Math.min(lx, 127 - lx) * 1.76, Math.min(ly, 63 - ly) * 1.17) - 5 + 5 * (m - 0.5) + 3 * (f - 0.5);
+      put(1, x, y, 0.8 * smooth(-1, 6, d) + 0.35 * (m - 0.5) + 0.25 * (f - 0.5) + 0.1, m, f, 1 - smooth(-0.8, 1.6, d)); }
+    /* 砌石與石板 */
+    for (const [l, rows, joint] of [[2, wall, 0.010], [4, flags, 0.006]]) {
+      const [e, tone] = block(rows, 2.4, x / S * 2.4, y / S * 2.4), d = e - joint + 0.012 * (m - 0.5);
+      put(l, x, y, (l === 2 ? 0.7 : 0.8) * smooth(-0.004, l === 2 ? 0.035 : 0.014, d) + (l === 2 ? 0.55 : 0.2) * (m - 0.5) + 0.15 * (f - 0.5) + 0.12, tone, 0.5 * f + 0.5 * m, 1 - smooth(-0.004, 0.005, d));
+    }
+    /* 木紋：y 是木頭的長邊 */
+    { const bend = at(wide, x, y >> 2) * 46 + at(mid, x >> 2, y >> 3) * 9, ring = 0.5 + 0.5 * Math.sin((x + bend) * Math.PI * 2 / 32);
+      const fibre = at(fine, x * 2, y >> 4) * 0.6 + at(mid, x * 3, y >> 3) * 0.4, split = smooth(0.70, 0.80, at(mid, x * 2 + 71, y >> 4));
+      put(3, x, y, 0.35 + 0.35 * ring + 0.5 * (fibre - 0.5) - 0.5 * split, 0.5 * ring + 0.5 * fibre, fibre, split); }
+    /* 小方石：八塊一排、十排，表面微凸 */
+    { const row = Math.floor(y * 10 / S), lx = (x + (row & 1) * 32) & 63, ly = y - row * S / 10, H = S / 10;
+      const ex = Math.min(lx, 63 - lx) * 1.87, ey = Math.min(ly, H - ly) * 1.95, d = Math.min(ex, ey) - 4 + 5 * (m - 0.5);
+      put(5, x, y, 0.75 * Math.sqrt(smooth(-1, 34, d)) + 0.22 * (m - 0.5) + 0.1 * (f - 0.5), m, f, 1 - smooth(-1, 5, d)); }
+  }
+  const t = new THREE.DataTexture2DArray(data, S, S, 6);
+  t.format = THREE.RGBAFormat; t.type = THREE.UnsignedByteType; t.wrapS = t.wrapT = THREE.RepeatWrapping;
+  t.minFilter = THREE.LinearMipmapLinearFilter; t.magFilter = THREE.LinearFilter; t.generateMipmaps = true; t.anisotropy = 8; t.needsUpdate = true;
+  return t;
+})();
+
+const SKIN_HQ = `
+int kind = int(vSurf.z + 0.5);
+vec2 sp = vSurf.xy; float high = vSurf.w;
+vec2 gx = dFdx(sp), gy = dFdy(sp);
+float foot = max(length(gx), length(gy));
+float blot = (texture2D(tpTex, sp * 0.061 + 0.13).g - 0.64) * 2.6;
+float spot = (texture2D(tpTex, sp * 0.37).g - 0.64) * 2.6;
+float streak = texture2D(tpTex, vec2(sp.x * 0.83, sp.y * 0.045)).g;
+float tpV = 0.0, gloss = 0.9, steel = 0.0, wall = 0.0;
+if (vTone.w > 0.5) { /* 同一款房子，牆、屋瓦、門窗板各有自己的顏色 */
+  float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
+  if (kind == 1 && lum > 0.3) diffuseColor.rgb = WALL_TONE[int(vTone.x * 9.99)] * min(lum / 0.62, 1.12);
+  else if (kind == 5) diffuseColor.rgb = ROOF_TONE[int(vTone.y * 7.99)] * clamp(lum / 0.085, 0.72, 1.35);
+  else if (kind == 2) diffuseColor.rgb *= mix(vec3(0.86, 0.80, 0.84), vec3(1.22, 1.16, 1.02), vTone.x);
+  else if (kind == 10) diffuseColor.rgb = vTone.x < 0.5 ? diffuseColor.rgb : BOARD_TONE[int((vTone.x - 0.5) * 7.99)];
+  else if (kind == 14 && lum < 0.24 && lum > 0.012) diffuseColor.rgb = PAINT_TONE[int(vTone.z * 7.99)] * clamp(lum / 0.07, 0.75, 1.3);
+}
+if (kind == 0) {
+  ${WALL_HQ}
+  tpV = v * 0.035; gloss = 0.88;
+} else if (kind == 1) { /* 灰泥 */
+  vec4 t = SKIN(sp / 1.9, 0.0, 1.0 / 1.9);
+  diffuseColor.rgb *= (0.90 + 0.17 * blot + 0.10 * spot) * (0.9 + 0.2 * t.r) * (1.0 - 0.42 * t.a);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.99, 0.88), clamp(blot, 0.0, 1.0));
+  tpV = t.r * 0.0065; wall = 1.0;
+  float mend = smoothstep(0.02, 0.05, texture2D(tpTex, sp * vec2(0.043, 0.071) + vTone.xy * 7.0).g - 0.735);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.90, 0.92, 0.93), mend); /* 後來補的灰泥，顏色略冷 */
+  if (vTone.w > 0.5) {
+    float hollow = 0.55 * blot + 0.30 * spot + 0.16 * (t.b - 0.5) + 0.24 * smoothstep(1.9, 0.2, high) - mix(0.60, 0.25, vTone.y);
+    float bare = smoothstep(0.0, 0.018 + foot * 0.4, hollow), lip = smoothstep(-0.035, 0.0, hollow) * (1.0 - bare);
+    vec4 b = textureGrad(skinTex, vec3(sp / vec2(0.9, 0.6), 1.0), gx / vec2(0.9, 0.6), gy / vec2(0.9, 0.6));
+    vec3 under = mix(vec3(0.235, 0.112, 0.075) * (0.62 + 0.75 * b.g), vec3(0.33, 0.30, 0.25), b.a * 0.85);
+    diffuseColor.rgb = mix(diffuseColor.rgb * (1.0 + 0.10 * lip), under, bare);
+    tpV += bare * (b.r * 0.009 - 0.016);
+  }
+} else if (kind == 2) { /* 磚 */
+  vec4 t = textureGrad(skinTex, vec3(sp / vec2(0.9, 0.6), 1.0), gx / vec2(0.9, 0.6), gy / vec2(0.9, 0.6));
+  vec2 c = sp / vec2(0.225, 0.075); c.x += 0.5 * mod(floor(c.y), 2.0); c = floor(c);
+  float h1 = cellHash(c), h2 = cellHash(c + 37.0), seen = 1.0 - smoothstep(0.03, 0.10, foot);
+  vec3 brick = diffuseColor.rgb * (0.94 + 0.12 * blot) * mix(1.0, 0.62 + 0.72 * h1, seen) * (0.72 + 0.5 * t.g);
+  brick = mix(brick, brick * vec3(0.62, 0.55, 0.60), seen * step(0.86, h2));
+  brick = mix(brick, brick * vec3(1.16, 1.05, 0.86), seen * step(h2, 0.2));
+  brick = mix(vec3(dot(brick, vec3(0.3, 0.6, 0.1))), brick, 0.80); /* 老磚的紅沒有那麼飽和 */
+  brick *= 1.0 - 0.30 * smoothstep(0.10, 0.60, blot + 0.4 * spot); /* 煤煙燻黑的一片片 */
+  diffuseColor.rgb = mix(brick, vec3(0.34, 0.31, 0.265) * (0.75 + 0.5 * t.b), t.a * 0.86);
+  float salt = smoothstep(0.30, 0.75, -blot + 0.5 * spot + 0.35 * (t.b - 0.5)); /* 返鹼的白霜 */
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.46, 0.41), salt * 0.30);
+  tpV = t.r * 0.011; wall = 1.0;
+} else if (kind == 3) { /* 砌石 */
+  vec4 t = SKIN(sp / 2.4, 2.0, 1.0 / 2.4);
+  diffuseColor.rgb *= (0.66 + 0.46 * t.g) * (0.92 + 0.15 * blot) * (0.78 + 0.42 * t.b);
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.07, 0.98, 0.85), t.g);
+  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, t.a);
+  tpV = t.r * 0.019; wall = 1.0;
+} else if (kind == 4) { /* 木頭 */
+  vec4 t = textureGrad(skinTex, vec3(sp / vec2(0.42, 1.9), 3.0), gx / vec2(0.42, 1.9), gy / vec2(0.42, 1.9));
+  diffuseColor.rgb *= (0.60 + 0.72 * t.g) * (0.95 + 0.14 * blot) * (1.0 - 0.45 * t.a);
+  tpV = t.r * 0.0042; gloss = 0.78;
+} else if (kind == 5) { /* 屋瓦：瓦片本身是立體的，這裡只加石質紋理、苔與水痕 */
+  vec4 t = SKIN(sp / 1.3, 0.0, 1.0 / 1.3);
+  float moss = smoothstep(0.28, 0.85, blot + 0.55 * spot + 0.3 * (t.b - 0.5));
+  diffuseColor.rgb *= (0.78 + 0.42 * t.r) * (0.95 + 0.17 * spot);
+  diffuseColor.rgb *= 1.0 - 0.24 * smoothstep(0.62, 0.80, streak);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.118, 0.045) * (0.6 + 0.8 * t.b), moss * 0.55);
+  float lichen = smoothstep(0.655, 0.70, SKIN(sp / 0.83 + 0.37, 0.0, 1.0 / 0.83).b) * smoothstep(-0.5, 0.4, spot) * (1.0 - smoothstep(0.02, 0.08, foot));
+  diffuseColor.rgb = mix(diffuseColor.rgb, mix(vec3(0.36, 0.35, 0.29), vec3(0.42, 0.27, 0.07), step(0.5, vTone.z)), lichen * 0.55);
+  tpV = t.r * 0.007; gloss = 0.82;
+} else if (kind == 6) { /* 上漆的鐵件 */
+  vec4 t = SKIN(sp / 0.7, 0.0, 1.0 / 0.7);
+  float rust = smoothstep(0.62, 1.05, blot * 0.7 + spot * 0.7 + t.b * 0.5);
+  diffuseColor.rgb *= 0.92 + 0.12 * spot;
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.135, 0.052, 0.022) * (0.6 + 0.8 * t.b), rust * 0.62);
+  tpV = t.r * 0.0014 + rust * 0.0010; gloss = mix(0.42, 0.9, rust); steel = 0.25 * (1.0 - rust);
+} else if (kind == 7) { /* 石板鋪面 */
+  vec4 t = SKIN(sp / 2.4, 4.0, 1.0 / 2.4);
+  diffuseColor.rgb *= (0.74 + 0.36 * t.g) * (0.94 + 0.14 * blot) * (0.84 + 0.3 * t.b);
+  diffuseColor.rgb *= mix(vec3(0.97, 0.99, 1.02), vec3(1.05, 0.99, 0.89), t.g);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.068, 0.052), t.a * 0.82);
+  float soil = smoothstep(-0.10, 0.75, blot + 0.45 * spot);
+  diffuseColor.rgb *= mix(vec3(1.04), vec3(0.70, 0.67, 0.61), soil * 0.75);
+  float gum = step(0.90, cellHash(floor(sp / 0.31) + 11.0)) * (1.0 - smoothstep(0.022, 0.034, length(fract(sp / 0.31) - 0.5) * 0.31));
+  diffuseColor.rgb *= 1.0 - 0.32 * gum * (1.0 - smoothstep(0.008, 0.03, foot));
+  tpV = t.r * 0.0062; gloss = 0.84 - 0.1 * t.g;
+} else if (kind == 8) { /* 小方石路面 */
+  vec4 t = textureGrad(skinTex, vec3(sp / vec2(0.96, 1.0), 5.0), gx / vec2(0.96, 1.0), gy);
+  vec2 c = sp / vec2(0.12, 0.1); c.x += 0.5 * mod(floor(c.y), 2.0);
+  float seen = 1.0 - smoothstep(0.03, 0.10, foot);
+  diffuseColor.rgb *= mix(1.0, 0.68 + 0.62 * cellHash(floor(c)), seen) * (0.93 + 0.17 * blot) * (0.8 + 0.4 * t.g);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.082, 0.072, 0.050), t.a * 0.8);
+  tpV = t.r * 0.017; gloss = 0.80;
+} else if (kind == 9 || kind == 10 || kind == 12) { /* 橫板、直板、企口天花板 */
+  float pitch = kind == 9 ? 0.17 : kind == 10 ? 0.20 : 0.11;
+  vec2 q = kind == 9 || kind == 12 ? sp.yx : sp;
+  float a = q.x / pitch, id = floor(a), e = a - id, seen = 1.0 - smoothstep(0.03, 0.09, foot);
+  vec2 g = vec2(0.42, 1.9);
+  vec4 t = kind == 10 ? textureGrad(skinTex, vec3((sp + vec2(id * 0.37, id * 0.71)) / g, 3.0), gx / g, gy / g)
+                      : textureGrad(skinTex, vec3((sp.yx + vec2(id * 0.37, id * 0.71)) / g, 3.0), gx.yx / g, gy.yx / g);
+  float gap = 1.0 - smoothstep(0.0, 0.035 + foot / pitch * 0.6, min(e, 1.0 - e));
+  float under = kind == 9 ? smoothstep(0.80, 1.0, e) : 0.0; /* 上一塊板子壓著的陰影 */
+  diffuseColor.rgb *= mix(1.0, 0.86 + 0.28 * cellHash(vec2(id, 3.0)), seen) * (0.80 + 0.38 * t.g) * (0.95 + 0.12 * blot);
+  diffuseColor.rgb *= 1.0 - seen * max(gap * 0.62, under * 0.45);
+  float close = 1.0 - smoothstep(0.0025, 0.010, foot); /* 遠看時一個像素就跨過板縫，不能再算高低 */
+  tpV = t.r * 0.0026 - gap * 0.007 * close + (kind == 9 ? (1.0 - e) * 0.018 * close : 0.0);
+  gloss = 0.74; wall = kind == 12 ? 0.0 : 1.0;
+} else if (kind == 11) { /* 月台警示磚：一顆顆的圓點 */
+  vec2 d = fract(sp / 0.0667) - 0.5; float seen = 1.0 - smoothstep(0.012, 0.04, foot);
+  float dome = 1.0 - smoothstep(0.17, 0.33, length(d));
+  vec2 j = abs(fract(sp / 0.4) - 0.5); float joint = smoothstep(0.485, 0.497, max(j.x, j.y)) * seen;
+  float worn = smoothstep(0.15, 0.9, spot + 0.5 * blot);
+  diffuseColor.rgb *= (0.86 + 0.10 * spot) * mix(1.0, 0.86 + 0.24 * dome, seen);
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.20, 0.18, 0.135), max(joint * 0.8, worn * 0.42));
+  tpV = dome * 0.0045 * seen; gloss = 0.72;
+} else if (kind == 16) { /* 柏油：粗細不一的石粒、裂縫、補過的方塊 */
+  vec4 t = SKIN(sp / 1.7, 0.0, 1.0 / 1.7); vec4 c = SKIN(sp / 6.3 + 0.2, 0.0, 1.0 / 6.3);
+  float grit = textureGrad(skinTex, vec3(sp / 0.42, 0.0), gx / 0.42, gy / 0.42).b, seen = 1.0 - smoothstep(0.02, 0.09, foot);
+  vec2 q = sp / vec2(3.1, 1.9), id = floor(q), e = abs(fract(q) - 0.5); float mend = step(0.965, cellHash(id + 5.0)) * step(max(e.x, e.y), 0.40);
+  float seam = mend * smoothstep(0.375, 0.392, max(e.x, e.y));
+  diffuseColor.rgb *= (0.90 + 0.15 * blot + 0.07 * spot) * (0.62 + 0.70 * grit) * mix(1.0, 0.84, mend) * (1.0 - 0.35 * max(seam, c.a * seen));
+  diffuseColor.rgb *= 1.0 - 0.26 * smoothstep(0.15, 0.75, blot + 0.5 * spot);
+  diffuseColor.rgb += 0.055 * smoothstep(0.66, 0.85, grit) * seen;
+  tpV = grit * 0.0036 - c.a * 0.004; gloss = 0.86 - 0.14 * mend;
+} else if (kind == 17) { /* 碎石路 */
+  float a = textureGrad(skinTex, vec3(sp / 0.55, 0.0), gx / 0.55, gy / 0.55).b, b = SKIN(sp.yx / 1.9, 0.0, 1.0 / 1.9).b;
+  diffuseColor.rgb *= (0.88 + 0.22 * blot) * (0.45 + 0.75 * a + 0.35 * b);
+  tpV = a * 0.010 + b * 0.006; gloss = 0.94;
+} else if (kind == 15) {
+  diffuseColor.rgb *= 0.9 + 0.2 * spot; gloss = 0.7;
+} else { /* 上漆的木作：窗框、門框 */
+  vec4 t = textureGrad(skinTex, vec3(sp / vec2(0.42, 1.9), 3.0), gx / vec2(0.42, 1.9), gy / vec2(0.42, 1.9));
+  diffuseColor.rgb *= (0.88 + 0.16 * t.g) * (0.95 + 0.08 * blot);
+  float chip = smoothstep(0.50, 0.60, spot * 0.8 + 0.55 * (t.b - 0.5) + 0.3 * blot); /* 曬久了起皮的漆 */
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.235, 0.190, 0.140) * (0.6 + 0.7 * t.g), chip * 0.7);
+  tpV = t.r * 0.0012 - chip * 0.0010; gloss = mix(0.52, 0.88, chip);
+}
+if (kind > 0) {
+  /* 牆腳返潮與雨水往下流的痕跡 */
+  float damp = wall * (1.0 - smoothstep(0.15, 1.5, high - 0.5 * blot));
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.60, 0.59, 0.47), damp * 0.62);
+  float drip = texture2D(tpTex, vec2(sp.x * 2.7 + 0.31, sp.y * 0.085)).g;
+  diffuseColor.rgb *= 1.0 - wall * (0.20 * smoothstep(0.62, 0.80, streak) + 0.10 * smoothstep(0.66, 0.82, drip));
+  if (vTone.w > 0.5) { /* 屋簷下的陰影與積塵，雨水從簷口沖出一道道深淺 */
+    float below = vTone.w - high; float soot = wall * step(0.0, below) * exp(-below * 1.7);
+    diffuseColor.rgb *= 1.0 - soot * (0.30 + 0.35 * smoothstep(0.58, 0.76, drip));
+  }
+  /* 線腳、窗台朝上的面積了灰塵和青苔 */
+  float ledge = kind == 1 || kind == 3 ? smoothstep(0.55, 0.92, vTpN.y) * step(high, 8.9) : 0.0;
+  diffuseColor.rgb *= mix(vec3(1.0), vec3(0.58, 0.57, 0.47), ledge * clamp(0.62 + 0.9 * spot, 0.0, 1.0));
+  float flat_ = smoothstep(0.35, 0.9, vTpN.y) * rainWet;
+  diffuseColor.rgb *= 1.0 - 0.36 * max(flat_, rainWet * wall * 0.45);
+  gloss = mix(gloss, 0.16 + 0.28 * clamp(0.5 - 0.6 * spot, 0.0, 1.0), flat_ * 0.85);
+}
+`;
+
+const toneList = (name, a) => { const v = a.map(h => { const c = new THREE.Color(h).convertSRGBToLinear(); return 'vec3(' + [c.r, c.g, c.b].map(x => x.toFixed(4)).join(',') + ')'; }); return 'const vec3 ' + name + '[' + a.length + '] = vec3[' + a.length + '](' + v.join(',') + ');\n'; };
+const HOUSE_TONES = toneList('WALL_TONE', [0xdccfb4, 0xd9b98a, 0xcfa58c, 0xbfc5b0, 0xc3c8c6, 0xe0dccf, 0xd3a878, 0xc9b9a0, 0xd8c48f, 0xc4aaa6])
+  + toneList('ROOF_TONE', [0x8c4a34, 0x7a3b30, 0x4e5660, 0x6a4a3a, 0x9c5a38, 0x565048, 0x5a4440, 0x47524c])
+  + toneList('BOARD_TONE', [0xb98a3c, 0xd2ccbc, 0x6d7f74, 0x9c342b]) + toneList('PAINT_TONE', [0x2f4f3f, 0x7a2e22, 0x31506e, 0x6b4f3a, 0x55662f, 0x4a3a58, 0x8a5a24, 0x2f5a5e]);
+vcMat.onBeforeCompile = sh => {
+  sh.uniforms.tpTex = { value: OBJ_TEX }; sh.uniforms.tpS = { value: 0.5 };
+  sh.uniforms.skinTex = { value: SKIN_TEX }; sh.uniforms.rainWet = wetSteel;
+  sh.vertexShader = 'attribute vec4 surf;attribute float house;attribute vec2 lot;varying vec4 vTone;varying vec4 vSurf;varying vec3 vTpP;varying vec3 vTpN;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+    vSurf = surf; vTone = vec4(0.0);
+    vec2 lotAt = lot;
+    #ifdef USE_INSTANCING
+      lotAt = instanceMatrix[3].xz;
+    #endif
+      if (house > 0.5) { vec2 at = floor(lotAt * 4.0) * 0.25; vTone = vec4(fract(sin(vec3(dot(at, vec2(12.99, 78.23)), dot(at, vec2(39.35, 11.14)), dot(at, vec2(73.16, 52.24)))) * 4375.85), house); } /* house 是屋簷的高度 */
+    vec4 tpW = vec4(transformed, 1.0); vec3 tpN = objectNormal;
+    #ifdef USE_INSTANCING
+      tpW.xyz *= vec3(length(instanceMatrix[0].xyz), length(instanceMatrix[1].xyz), length(instanceMatrix[2].xyz));
+    #endif
+    vTpP = (modelMatrix * tpW).xyz; vTpN = normalize(mat3(modelMatrix) * tpN);`);
+  sh.fragmentShader = `uniform sampler2D tpTex; uniform float tpS, rainWet; uniform highp sampler2DArray skinTex;
+    varying vec4 vTone; varying vec4 vSurf; varying vec3 vTpP; varying vec3 vTpN;
+    ${HOUSE_TONES}
+    float cellHash(vec2 c) { vec3 p = fract(vec3(c.xyx) * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
+    #define SKIN(uv, layer, k) textureGrad(skinTex, vec3(uv, layer), gx * (k), gy * (k))
+  ` + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + SKIN_HQ)
+    .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gloss;')
+    .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = steel;')
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + bumpCode(1));
+};
+vcMat.customProgramCacheKey = () => 'skin';
+vcMat.needsUpdate = true;
+
+/* 窗戶：玻璃映著天空，往裡看得到牆、地板、櫃子和窗簾；入夜後有的亮燈，有的沒人在家 */
+const glassDay = { value: 0.3 };
+{
+  const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, emissive: 0xffb865, emissiveIntensity: 0, roughness: 0.07, metalness: 0, reflectivity: 1, envMapIntensity: 1.35 });
+  m.userData.keep = true;
+  m.onBeforeCompile = sh => {
+    sh.uniforms.glassDay = glassDay;
+    sh.vertexShader = 'attribute vec4 surf;attribute vec2 lot;varying vec4 vSurf;varying float vHouseAt;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vSurf = surf; vHouseAt = floor(fract(dot(lot, vec2(0.137, 0.271))) * 97.0);
+      #ifdef USE_INSTANCING
+        vHouseAt = floor(fract(dot(instanceMatrix[3].xz, vec2(0.137, 0.271))) * 97.0);
+      #endif`);
+    sh.fragmentShader = `uniform float glassDay; varying vec4 vSurf; varying float vHouseAt;
+      float roomHash(float a) { return fract(sin(a * 12.9898 + 4.1) * 43758.5453); }
+    ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
+      float vHouse = floor(vHouseAt + 0.5); /* 內插後會差一點點，不取整數的話亂數會變成雜訊 */
+      float no = floor((vSurf.w + 0.01) / 16.0), hh = vSurf.w - 16.0 * no, hw = vSurf.z; vec2 w = vSurf.xy;
+      float luck1 = roomHash(no + vHouse * 3.7), luck2 = roomHash(no * 1.7 + vHouse + 31.0), luck3 = roomHash(no * 0.7 + vHouse * 2.3 + 77.0);
+      vec3 dayGlow, nightGlow;
+      {
+        vec3 N = normalize(vNormal), V = normalize(vViewPosition);
+        vec3 ax = dFdx(-vViewPosition), ay = dFdy(-vViewPosition);
+        vec2 wx = dFdx(w), wy = dFdy(w);
+        vec3 c1 = cross(ay, N), c2 = cross(N, ax); float det = dot(ax, c1); det = abs(det) < 1e-9 ? 1e-9 : det;
+        vec3 d = vec3(dot(-V, c1 * wx.x + c2 * wy.x) / det, dot(-V, c1 * wx.y + c2 * wy.y) / det, max(dot(V, N), 0.02));
+        float side = hw + 0.6 + 0.7 * luck1, top = hh + 0.45, low = -hh - 0.85, deep = 2.3 + 1.6 * luck2;
+        float tx = ((d.x > 0.0 ? side : -side) - w.x) / (abs(d.x) < 1e-4 ? 1e-4 : d.x), ty = ((d.y > 0.0 ? top : low) - w.y) / (abs(d.y) < 1e-4 ? 1e-4 : d.y), tz = deep / d.z;
+        float t = min(tz, min(tx, ty)); vec3 p = vec3(w, 0.0) + d * t;
+        vec3 paper = mix(mix(vec3(0.50, 0.37, 0.24), vec3(0.27, 0.35, 0.33), step(0.5, luck3)), vec3(0.52, 0.47, 0.38), step(0.75, luck1));
+        vec3 room = paper * (0.93 + 0.07 * sin(p.x * 28.0));
+        if (t == ty) room = d.y > 0.0 ? vec3(0.62, 0.58, 0.50) : vec3(0.20, 0.11, 0.055);
+        if (t == tz) {
+          vec2 f = p.xy - vec2((luck2 - 0.5) * side, 0.12);
+          if (max(abs(f.x) / 0.34, abs(f.y) / 0.25) < 1.0) room = mix(vec3(0.16, 0.085, 0.035), vec3(0.20, 0.26, 0.24), step(max(abs(f.x) / 0.28, abs(f.y) / 0.19), 1.0));
+          if (abs(p.x - (luck3 - 0.5) * side * 1.3) < 0.55 && p.y < -0.25 * hh - 0.1) room = vec3(0.115, 0.058, 0.028);
+        }
+        float lamp = 1.0 / (1.0 + 0.9 * dot(p - vec3(0.0, top - 0.45, deep * 0.5), p - vec3(0.0, top - 0.45, deep * 0.5)));
+        /* 窗簾：往兩側收攏，少數整片拉上；有的下半截掛蕾絲 */
+        float px = fwidth(w.x), fold = mix(0.5 + 0.5 * sin(w.x * 62.0 + 2.0 * sin(w.x * 19.0 + luck1 * 6.0)), 0.5, clamp(px * 14.0, 0.0, 1.0));
+        float open = luck2 > 0.86 ? 0.03 : 0.50 + 0.34 * luck1 - 0.14 * smoothstep(-hh, hh, w.y);
+        float drape = smoothstep(open - 0.02 - px / hw, open + 0.02 + px / hw, abs(w.x) / hw);
+        drape = max(drape, smoothstep(hh * 0.80, hh * 0.82 + px, w.y));
+        vec3 cloth = mix(mix(vec3(0.62, 0.56, 0.45), vec3(0.42, 0.13, 0.085), step(0.62, luck3)), vec3(0.18, 0.24, 0.29), step(0.84, luck3)) * (0.55 + 0.6 * fold);
+        float lace = step(luck1, 0.38) * step(w.y, -0.02) * 0.62;
+        float home = step(fract(luck1 * 7.3 + luck3), 0.66);
+        dayGlow = mix(room * (0.62 * exp(-p.z * 0.75) + 0.035), cloth * 0.55, drape);
+        dayGlow = mix(dayGlow, vec3(0.42, 0.41, 0.37), lace * (1.0 - drape));
+        nightGlow = mix(room * lamp * 3.4, cloth * 0.75, drape);
+        nightGlow = mix(nightGlow, vec3(0.52, 0.46, 0.36), lace * (1.0 - drape) * 0.7) * mix(0.016, 0.75 + 0.55 * luck2, home);
+        if (hw < 0.001) { dayGlow = vec3(0.0); nightGlow = vec3(0.0); } /* 玻璃的側邊 */
+        else if (hw < 0.1) { dayGlow = vec3(0.20, 0.17, 0.11); nightGlow = vec3(1.5); } /* 門邊的小燈 */
+      }
+      diffuseColor.rgb = vec3(0.012);`)
+      .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
+      { vec2 pane = floor(w / vec2(max(hw, 0.05), max(hh * 0.67, 0.05)) + 0.5); /* 老玻璃不完全平整，每一格的倒影略有不同 */
+        normal = normalize(normal + 0.030 * (vec3(roomHash(no + pane.x * 3.0 + pane.y), roomHash(no * 2.0 + pane.y * 5.0 + pane.x), 0.5) - 0.5)); }`)
+      .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+      { vec3 R = inverseTransformDirection(reflect(-normalize(vViewPosition), normal), viewMatrix);
+        float el = R.y / max(length(R.xz), 0.05), az = atan(R.z, R.x) * 7.0 + vHouse * 0.37, id = floor(az), fr = az - id;
+        float ridge = 0.16 + 0.26 * roomHash(id + vHouse) + 0.12 * (1.0 - abs(fr * 2.0 - 1.0)), eaves = ridge - 0.13;
+        vec3 across = mix(vec3(0.40, 0.34, 0.26), vec3(0.27, 0.17, 0.12), step(0.5, roomHash(id + 9.0)));
+        across *= 1.0 - 0.45 * step(0.5, fract(fr * 5.0)) * step(0.45, fract(el * 11.0)); /* 對街的窗 */
+        across = mix(across, vec3(0.19, 0.13, 0.11), step(eaves, el)); across = mix(across, vec3(0.27, 0.25, 0.22), step(el, 0.0));
+        float skim = 0.10 + 0.90 * pow(1.0 - clamp(dot(normal, normalize(vViewPosition)), 0.0, 1.0), 5.0);
+        reflectedLight.indirectSpecular = mix(reflectedLight.indirectSpecular, across * skim * glassDay * 1.3, 1.0 - smoothstep(ridge - 0.02, ridge + 0.02, el)); }`)
+      .replace('#include <emissivemap_fragment>', 'totalEmissiveRadiance = totalEmissiveRadiance * nightGlow + dayGlow * glassDay;');
+  };
+  m.customProgramCacheKey = () => 'pane';
+  windowMat = m;
+}
+/* 替窗戶清單裡的每一片標上玻璃 */
+const glazed = W => (g, ...a) => W(g.userData.skin === undefined ? as(SK.glass, g) : g, ...a);
+
+/* 沿著軌道延伸的長條：月台、棚頂、街道。rows 由左到右描述剖面，每一列到下一列是一條帶子：
+   {o 離軌道的距離, y 高度, c 顏色, k 表面, h 離地高度}；c 沒填就留空 */
+function ribbon(list, rows, sc, q0, q1, step, opt) {
+  opt = opt || {};
+  const n = Math.max(1, Math.round((q1 - q0) / step)), side = opt.side || 1, F = [];
+  for (let i = 0; i <= n; i++) { const q = q0 + (q1 - q0) * i / n; F.push([q, frameAt(sc + q, 0)]); }
+  const seen = new Map(), at = (i, r) => { let row = seen.get(r); if (!row) seen.set(r, row = []); return row[i] || (row[i] = place(i, r)); };
+  const place = (i, r) => {
+    const [q, f] = F[i], x = f.x + f.sx * r.o * side, z = f.z + f.sz * r.o * side;
+    return [x, opt.ground ? terrainH(x, z) + r.y : f.y + (opt.fall ? opt.base + (r.y - opt.base) * opt.fall(q) : r.y), z];
+  };
+  let run = 0;
+  for (let j = 0; j + 1 < rows.length; j++) {
+    const a = rows[j], b = rows[j + 1], upright = Math.abs(b.y - a.y) > Math.abs(b.o - a.o), len = Math.hypot(b.o - a.o, b.y - a.y);
+    if (a.c !== undefined && len > 0) {
+      const P = [], N = [], U = [];
+      for (let i = 0; i < n; i++) {
+        const p = [at(i, a), at(i, b), at(i + 1, b), at(i + 1, a)];
+        const d = p[1].map((v, k) => v - p[0][k]), t = p[3].map((v, k) => v - p[0][k]);
+        let m = [d[1] * t[2] - d[2] * t[1], d[2] * t[0] - d[0] * t[2], d[0] * t[1] - d[1] * t[0]];
+        const l = Math.hypot(...m) || 1; m = m.map(v => v / l * side);
+        const uv = [[F[i][0], a, 0], [F[i][0], b, len], [F[i + 1][0], b, len], [F[i + 1][0], a, 0]];
+        for (const e of side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) {
+          const [u, r, v] = uv[e]; P.push(...p[e]); N.push(...m);
+          U.push(u, upright ? r.y : opt.ground ? r.o : run + v, a.k || 0, a.h !== undefined ? a.h : upright ? r.y + 0.8 : 9);
+        }
+      }
+      const g = rawGeo(P, N); g.setAttribute('surf', new THREE.Float32BufferAttribute(U, 4)); list.push([g, a.c]);
+    }
+    run += len;
+  }
+}
+/* 兩點之間的方形木條或鐵條 */
+function stick(list, a, b, w, h, col, k) {
+  const dx = b[0] - a[0], dy = b[1] - a[1], dz = b[2] - a[2], len = Math.hypot(dx, dy, dz); if (len < 1e-4) return;
+  const g = as(k || SK.iron, Bx(w, h, len)); bakeSkin(g, g.userData.skin);
+  dummy.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2); dummy.scale.set(1, 1, 1); dummy.rotation.set(0, 0, 0);
+  if (Math.abs(dy) / len > 0.999) dummy.rotation.set(Math.PI / 2, 0, 0); else dummy.lookAt(b[0], b[1], b[2]);
+  dummy.updateMatrix(); g.applyMatrix4(dummy.matrix); list.push([g, col]);
+}
+/* 掛著的一排花：細小的葉片與五瓣花 */
+function blooms(A, x, y, z, w, d, rnd, cols, n) {
+  const green = [[], []], red = cols.map(() => []);
+  const tri = (o, a, b, c) => { o.push(...a, ...b, ...c, ...a, ...c, ...b); };
+  n = n || Math.round(w * 60);
+  for (let i = 0; i < n; i++) {
+    const cx = (rnd() - 0.5) * w, cz = (rnd() - 0.5) * d, cy = rnd() * 0.16 - 0.03 + (Math.abs(cz) > d * 0.3 ? -0.07 : 0.03), a = rnd() * 6.28, l = 0.05 + rnd() * 0.05, up = 0.2 + rnd() * 0.8;
+    const c = Math.cos(a) * l, s = Math.sin(a) * l, tip = [cx + c, cy + l * up, cz + s], mid = [cx + c * 0.5, cy + l * up * 0.8, cz + s * 0.5];
+    tri(green[i & 1], [cx, cy, cz], [mid[0] - s * 0.35, mid[1], mid[2] + c * 0.35], tip); tri(green[i & 1], [cx, cy, cz], tip, [mid[0] + s * 0.35, mid[1], mid[2] - c * 0.35]);
+    if (i % 3) continue;
+    const r = 0.032 + rnd() * 0.02, fx = cx, fy = cy + 0.07 + rnd() * 0.05, fz = cz + (cz > 0 ? 0.03 : -0.02), tilt = (rnd() - 0.2) * 1.2, k = Math.floor(rnd() * cols.length);
+    for (let q = 0; q < 5; q++) { const p = t => [fx + Math.cos(t) * r, fy + Math.sin(t) * r * Math.cos(tilt), fz + Math.sin(t) * r * Math.sin(tilt) + 0.012]; tri(red[k], [fx, fy, fz], p(q * 1.257), p(q * 1.257 + 1.0)); }
+  }
+  green.forEach((g, i) => { if (g.length) A(as(SK.leaf, rawGeo(g)), i ? 0x4f7a35 : 0x35592a, x, y, z); });
+  red.forEach((g, i) => { if (g.length) A(as(SK.leaf, rawGeo(g)), cols[i], x, y, z); });
+}
+/* 夜裡燈下的一圈光：貼著地面的柔和光斑 */
+const poolMat = keep(new THREE.MeshBasicMaterial({ map: lampHalo, color: 0xffa552, transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false, fog: false, side: THREE.DoubleSide, polygonOffset: true, polygonOffsetFactor: -2, polygonOffsetUnits: -2 }));
+function lightPools(spots) {
+  if (!spots.length) return;
+  const P = [], U = [], n = 6;
+  for (const { x, z, r, y } of spots) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++)
+    for (const [a, b] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) { const u = (i + a) / n, v = (j + b) / n, X = x + (u - 0.5) * 2 * r, Z = z + (v - 0.5) * 2 * r; P.push(X, y(X, Z) + 0.03, Z); U.push(u, v); }
+  const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
+  world.add(new THREE.Mesh(g, poolMat));
+}
+/* 站牌：白天受光照，入夜後微微發亮。每張地圖重建 */
+const SIGNS = [];
+function signMat(tex) { const m = TM({ map: tex, emissiveMap: tex, emissive: 0xffffff, emissiveIntensity: 0, roughness: 0.42 }); SIGNS.push(m); return m; }
+/* 鎮上的行道樹，種樹時一併長出來 */
+const townTrees = [];
+/* 剛查過 nearest(x, z) 之後呼叫：這裡是不是鋪面或站房，不該長草 */
+function paved(x, z) { return onPaving(x, z, 0); }
+/* 站房四周再多留 m 公尺，樹和大石頭不要貼著牆長 */
+function onPaving(x, z, m) {
+  for (let k = 0; k < stations.length; k++) {
+    const q = Math.abs(((NT_i / Ns * L - stations[k].sc) % L + 1.5 * L) % L - L / 2);
+    if (k === 0 && q < 193 && NT_d > 23.2 && NT_d < 41.7) return true;
+    if (q < 9.5 + m ? NT_d < 22 + m * 1.6 : q < 42.5 && NT_d < 7.6) { const i = NT_i * 3; if ((x - TP[i]) * -TT[i + 2] + (z - TP[i + 2]) * TT[i] > 0) return true; }
+  }
+  return false;
+}

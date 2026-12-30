@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>悠悠小火車 · 解壓火車模擬器</title>
+<meta name="claude:search" content="A relaxing 3D steam train simulator in the browser with a randomly generated world. Ride through a European-style town, Nordic fjords and snowy peaks, and a Grand Canyon desert crossed by wooden trestles, viewed from third person, the cab, a carriage window or cinematic cameras. Features day and night, rain, stations, bridges and tunnels.">
+<link rel="stylesheet" href="css/style.css?v=38">
+</head>
+<body>
+<div id="app"></div>
+<div id="vign"></div>
+<div id="grade" style="position:fixed;inset:0;pointer-events:none;z-index:1;background:radial-gradient(ellipse at center,transparent 62%,rgba(0,0,0,.2))"></div>
+
+<div id="ui">
+  <div id="top" class="panel">
+    <div style="opacity:.7;font-size:12px" id="nsLabel">下一站</div>
+    <div class="st" id="nsName">—</div>
+    <div class="seed" id="clockTxt" style="opacity:.8;font-size:12px"></div>
+    <div class="seed" id="seedTxt"></div>
+  </div>
+  <div id="mmWrap" class="panel"><canvas id="minimap" width="300" height="300"></canvas></div>
+  <div id="speedo" class="panel">
+    <div id="spd">0<small>km/h</small></div>
+    <div class="bar"><i id="thrBar"></i></div>
+    <div class="row"><span id="thrTxt">動力 0%</span><span id="brk">● 煞車中</span></div>
+    <div id="modeTxt">自動駕駛</div>
+  </div>
+  <div id="drive">
+    <button class="b panel" id="bUp"><span>▲</span>加速</button>
+    <button class="b panel brake" id="bBrake"><span>⏹</span>煞車</button>
+    <button class="b panel" id="bDown"><span>▼</span>減速</button>
+  </div>
+  <div id="btns">
+    <button class="b panel" id="bView"><span>🎥</span><em id="viewLbl" style="font-style:normal">第三人稱</em></button>
+    <button class="b panel" id="bHorn"><span>📯</span>鳴笛</button>
+    <button class="b panel on" id="bAuto"><span>🤖</span>自動</button>
+    <button class="b panel" id="bTime"><span>🌗</span><em id="timeLbl" style="font-style:normal">白天</em></button>
+    <button class="b panel" id="bRain"><span>🌧️</span>下雨</button>
+    <button class="b panel" id="bNew"><span>🗺️</span>新地圖</button>
+    <button class="b panel" id="bMute"><span id="muteIco">🔊</span>聲音</button>
+    <button class="b panel" id="bHide"><span>🫥</span>放空</button>
+  </div>
+  <div id="toast" class="panel"></div>
+  <div id="err" class="panel" style="display:none;position:absolute;left:12px;right:12px;bottom:170px;padding:10px 14px;font-size:12px;line-height:1.5;color:#ffd9d4;background:rgba(120,20,20,.8);pointer-events:auto;white-space:pre-wrap;word-break:break-all" onclick="this.style.display='none'"></div>
+  <div id="viewName" class="panel"></div>
+  <div id="help" class="panel"></div>
+</div>
+
+<nav id="tour" class="panel" hidden aria-label="賞景預覽">
+  <button data-site="station">車站</button><button data-site="town">街區</button><button data-site="city">城市</button><button data-site="bridge">橋梁</button><button data-site="forest">山林</button><button data-site="mountain">遠山</button><button data-site="canyon">峽谷</button>
+  <button id="photoTime" title="切換光線 (T)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5"/></svg>
+    <span id="photoTimeLabel">自動</span>
+  </button>
+  <button id="shutter" aria-label="儲存照片" title="儲存無介面的 PNG 照片 (P)">
+    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6.5h4L9 4h6l2 2.5h4a1 1 0 0 1 1 1V19a1 1 0 0 1-1 1H3a1 1 0 0 1-1-1V7.5a1 1 0 0 1 1-1Z"/><circle cx="12" cy="13" r="4"/></svg>
+  </button>
+  <button id="depart">開始旅程</button>
+</nav>
+<span id="photoStatus" role="status"></span>
+<div id="start" class="overlay">
+  <div class="card panel">
+    <div class="logo">🚂</div>
+    <h1>悠悠小火車</h1>
+    <p class="sub">童話小鎮、北歐峽灣、美西大峽谷 · 每次都是全新的世界</p>
+    <button id="go">開始旅程</button> <button id="tourOpen">賞景預覽</button>
+    <div id="qual" style="margin-top:10px;font-size:13px;opacity:.85"></div>
+    <div class="keys">
+      <span><b>W/S</b> 或 <b>↑↓</b> 加減速</span><span><b>空白鍵</b> 煞車</span><span><b>C</b> 切換視角</span>
+      <span><b>H</b> 鳴笛</span><span><b>A</b> 自動駕駛</span><span><b>T</b> 時間</span><span><b>R</b> 下雨</span>
+      <span><b>N</b> 新地圖</span><span><b>U</b> 放空（隱藏介面）</span><span><b>拖曳</b> 轉視角 · <b>滾輪</b> 縮放</span>
+    </div>
+  </div>
+</div>
+<div id="loading" class="overlay gone"><div class="panel" style="padding:18px 28px">🛤️ 正在鋪設新鐵軌…</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<!-- 載入順序有相依性：後面的檔案會用到前面檔案的東西 -->
+<script src="js/core/utils.js?v=38"></script>
+<script src="js/core/renderer.js?v=38"></script>
+<script src="js/core/materials.js?v=38"></script>
+<script src="js/core/realism.js?v=38"></script>
+<script src="js/core/surfaces.js?v=38"></script>
+<script src="js/core/masonry.js?v=38"></script>
+<script src="js/core/shapes.js?v=38"></script>
+<script src="js/models/station-hq.js?v=38"></script>
+<script src="js/models/town-hq.js?v=38"></script>
+<script src="js/core/postprocess.js?v=38"></script>
+<script src="js/scenery/sky.js?v=38"></script>
+<script src="js/scenery/water.js?v=38"></script>
+<script src="js/world/state.js?v=38"></script>
+<script src="js/world/terrain.js?v=38"></script>
+<script src="js/world/builders.js?v=38"></script>
+<script src="js/scenery/railside.js?v=38"></script>
+<script src="js/scenery/grass.js?v=38"></script>
+<script src="js/models/understory.js?v=38"></script>
+<script src="js/models/people.js?v=38"></script>
+<script src="js/scenery/woodland.js?v=38"></script>
+<script src="js/world/generate.js?v=38"></script>
+<script src="js/models/plants.js?v=38"></script>
+<script src="js/models/desert.js?v=38"></script>
+<script src="js/scenery/forest.js?v=38"></script>
+<script src="js/models/fittings.js?v=38"></script>
+<script src="js/models/shops.js?v=38"></script>
+<script src="js/models/houses.js?v=38"></script>
+<script src="js/models/street.js?v=38"></script>
+<script src="js/models/vehicles.js?v=38"></script>
+<script src="js/models/stations.js?v=38"></script>
+<script src="js/models/crossing.js?v=38"></script>
+<script src="js/models/district.js?v=38"></script>
+<script src="js/models/town.js?v=38"></script>
+<script src="js/game/townlife.js?v=38"></script>
+<script src="js/train/train-hq.js?v=38"></script>
+<script src="js/train/train.js?v=38"></script>
+<script src="js/train/couplings.js?v=38"></script>
+<script src="js/scenery/weather.js?v=38"></script>
+<script src="js/game/audio.js?v=38"></script>
+<script src="js/game/minimap.js?v=38"></script>
+<script src="js/game/state.js?v=38"></script>
+<script src="js/game/controls.js?v=38"></script>
+<script src="js/scenery/environment.js?v=38"></script>
+<script src="js/game/preview.js?v=38"></script>
+<script src="js/main.js?v=38"></script>
+</body>
+</html>

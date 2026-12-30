@@ -1,0 +1,174 @@
+/* 賞景只在發車前開放。離開時回到同一張地圖的起點。 */
+'use strict';
+let previewing=false;
+let photoSite='',autoLight=0.42,photoTime=-1,photoFocus=null;
+let capturePending=false,encodingPhoto=false,photoStatusTimer;
+function applyPhotoTime(){
+  const preset=TIMES[photoTime];
+  cycle=!!preset&&preset.t===null;
+  if(!cycle)tod=todTarget=preset?preset.t:autoLight;
+  $('photoTimeLabel').textContent=preset?(cycle?'循環':preset.n):'自動';
+}
+function nextPhotoTime(){
+  photoTime=photoTime===TIMES.length-1?-1:photoTime+1;
+  applyPhotoTime();
+}
+function requestPhoto(){
+  if(previewing&&!encodingPhoto)capturePending=true;
+}
+function photoStatus(text){
+  clearTimeout(photoStatusTimer);
+  $('photoStatus').textContent=text;
+  photoStatusTimer=setTimeout(()=>{$('photoStatus').textContent='';},2200);
+}
+// 同一幀繪完後就讀取畫布，才能保留後製，也不用讓 WebGL 每幀保留緩衝區。
+function capturePhoto(){
+  capturePending=false;
+  encodingPhoto=true;
+  const name='悠悠小火車-'+seed+'-'+photoSite+'.png';
+  const done=blob=>{
+    encodingPhoto=false;
+    if(!blob){photoStatus('無法產生照片，請稍後重試');return;}
+    const link=document.createElement('a'),url=URL.createObjectURL(blob);
+    link.href=url;link.download=name;
+    document.body.appendChild(link);link.click();link.remove();
+    setTimeout(()=>URL.revokeObjectURL(url),30000);
+    photoStatus('已產生照片 · '+cv.width+' × '+cv.height);
+  };
+  try{cv.toBlob(done,'image/png');}catch(e){done(null);}
+}
+/* 打光：清晨與黃昏的太陽在相反方向。挑能斜照到火車這一側的時間與角度，車身才有立體感 */
+const PHOTO_TIMES=[0.283,0.717];
+function photoLight(hd,yaws){
+  let best={score:-Infinity};
+  for(const t of PHOTO_TIMES)for(const yaw of yaws){
+    const sx=Math.sign(Math.cos((t-0.25)*Math.PI*2))*0.94,sz=0.34; /* 與 applyEnv 的太陽方向相同 */
+    const side=Math.sign(yaw),flank=side*(sx*Math.cos(hd)-sz*Math.sin(hd));
+    const front=sx*Math.sin(hd+yaw)+sz*Math.cos(hd+yaw);
+    const score=Math.min(flank,0.7)*1.6-Math.abs(front-0.25);
+    if(score>best.score)best={score,t,yaw};
+  }
+  return best;
+}
+// 在軌道兩側測量五條視線上的稜線高度，優先選前方開闊、背後有層次的山谷。
+function mountainView(){
+  let best={score:-Infinity,s:stations[0].stopS,yaw:1.1,t:0.33};
+  for(let s=0;s<L;s+=19){
+    const i=idxOf(s);
+    if(zoneArr[i]===1||[-60,-40,-20,0,20].some(d=>TUL[idxOf(s+d)]>0.05))continue;
+    const f=frameAt(s,0);
+    const mid=frameAt(s-vehicles[0].len/2,0);
+    for(const yaw of [-1.32,-0.96,0.96,1.32]){
+      const a=f.hd+yaw,dx=Math.sin(a),dz=Math.cos(a);
+      let clear=0;
+      for(let r=12;r<=84;r+=12){
+        const gap=f.y+2+r*0.135-groundY(f.x+dx*r,f.z+dz*r);
+        const cover=canopy.cover(f.x+dx*r,f.z+dz*r);
+        clear+=clamp((gap-cover*12)/13,-2,1);
+      }
+      if(clear<1.8)continue;
+      let peaks=0,low=1,high=0,forest=0;
+      for(let k=-2;k<=2;k++){
+        const x=Math.sin(a+k*0.18),z=Math.cos(a+k*0.18);
+        let rise=0;
+        for(let r=120;r<=1380;r+=28){
+          const h=groundY(f.x-x*r,f.z-z*r);
+          rise=Math.max(rise,(h-f.y-12)/(84+r));
+          if(r<=470)forest+=canopy.cover(f.x-x*r,f.z-z*r);
+        }
+        peaks+=1-Math.min(1,Math.abs(rise-0.28)*3);
+        low=Math.min(low,rise);high=Math.max(high,rise);
+      }
+      const sun=photoLight(f.hd,[yaw]);
+      const distance=86*Math.max(1,1.45/camera.aspect);
+      let blocked=0;
+      for(const d of [-5,0,5]){
+        const vx=dx*distance-d*f.tx,vz=dz*distance-d*f.tz,len=Math.hypot(vx,vz);
+        if(canopy.obstructed(mid.x+d*f.tx,mid.y+2,mid.z+d*f.tz,vx/len,vz/len,len))blocked++;
+      }
+      const grade=Math.max(Math.abs(TT[i*3+1]),Math.abs(TT[idxOf(s-28)*3+1]));
+      const score=peaks+clear*0.43+0.65*BR[i]+Math.min(high-low,0.25)*4+0.45*sun.score
+        +forest*0.07-grade*5-Math.max(0,high-0.39)*8-2.5*blocked;
+      if(score>best.score)best={s,yaw,score,t:sun.t<0.5?0.322:0.678};
+    }
+  }
+  return best;
+}
+function previewSite(site){
+  if(started)return;
+  previewing=true;
+  clearInput();
+  $('start').classList.add('gone');$('start').inert=true;
+  $('ui').classList.add('hidden');$('ui').inert=true;
+  $('tour').hidden=false;
+  let light,lens=30;
+  const bridge=bridges.slice().sort((a,b)=>(b.s1-b.s0)-(a.s1-a.s0))[0];
+  $('tour').querySelector('[data-site="bridge"]').disabled=!bridge;
+  $('tour').querySelector('[data-site="canyon"]').disabled=!canyonView;
+  $('tour').querySelector('[data-site="city"]').disabled=!cityView;
+  photoFocus=null;
+  if(site==='town'){
+    const sc=stations[0].sc,p=frameAt(sc+3,36.5),eye=frameAt(sc-29,18.5);
+    photoFocus=new THREE.Vector3(p.x,groundY(p.x,p.z)+3.45,p.z);
+    sHead=stations[0].stopS;
+    light={yaw:Math.atan2(eye.x-p.x,eye.z-p.z),t:0.364};
+    orbitPitch=0.395;orbitDist=Math.hypot(eye.x-p.x,eye.z-p.z)/Math.cos(orbitPitch);lens=46;
+  }else if(site==='city'&&cityView){
+    const {x,z,hd,side,len}=cityView,q=len*0.1; /* 沿著大道看，市政廳廣場在畫面一側 */
+    photoFocus=new THREE.Vector3(x+Math.sin(hd)*q+Math.cos(hd)*side*-5,groundY(x,z)+4.5,z+Math.cos(hd)*q-Math.sin(hd)*side*-5);
+    sHead=stations[0].stopS;light={yaw:hd+Math.PI,t:0.36};orbitPitch=0.2;orbitDist=len*0.5+12;lens=50;
+  }else if(site==='canyon'&&canyonView){
+    const {along,side,x,z,h}=canyonView,f=frameAt(along,0);
+    sHead=along+vehicles[0].len/2;
+    photoFocus=new THREE.Vector3(lerp(f.x,x,0.37),lerp(f.y,h,0.37)+1.65,lerp(f.z,z,0.37));
+    light={yaw:f.hd-side*1.06,t:0.37};orbitPitch=0.14;orbitDist=canyonView.dist*0.63+10;lens=43;
+  }else if(site==='mountain'){
+    light=mountainView();sHead=light.s;orbitPitch=0.115;orbitDist=86;lens=46;
+  }else if(site==='bridge'&&bridge){
+    sHead=bridge.mid+17;
+    light=photoLight(frameAt(sHead,0).hd,[1.18,-1.18]);orbitPitch=0.04;orbitDist=58;lens=35;
+  }else if(site==='forest'){
+    let best=-Infinity;
+    for(let s=0;s<L;s+=8){
+      const i=idxOf(s);
+      if(BR[i]>0.2||TUL[i]>0.1)continue;
+      const pole=(s+14)%48;if(pole<9||pole>39)continue; /* 避開鏡頭前的電報桿（railside.js 每 48 公尺一根） */
+      const f=frameAt(s-6,-8),h=terrainH(f.x,f.z);
+      const score=3*FOR+NORD-2*TOWN-2*BIO-Math.abs(h-f.y)*0.3-Math.abs(TT[i*3+1])*3+photoLight(f.hd,[0.62]).score*0.8;
+      if(score>best){best=score;sHead=s;}
+    }
+    light=photoLight(frameAt(sHead,0).hd,[0.62]);orbitPitch=0.075;orbitDist=20;lens=35;
+  }else{
+    site='station';sHead=stations[0].stopS;
+    light={t:0.738,yaw:0.62};orbitPitch=0.06;orbitDist=15.4;lens=44; /* 天剛黑：月台燈與窗戶都亮了，天空還有餘光 */
+  }
+  orbitYaw=light.yaw;
+  photoSite=site;
+  autoLight=light.t;
+  applyPhotoTime();
+  for(const button of $('tour').querySelectorAll('[data-site]'))
+    button.setAttribute('aria-pressed',String(button.dataset.site===site));
+  for(const p of smoke)p.s.visible=false;
+  orbitDist*=Math.max(1,1.45/camera.aspect);
+  placeTrain();setView(0);lastZone=-1;
+  camera.fov=lens;camera.updateProjectionMatrix(); /* 長鏡頭：遠山顯得更高，車身不變形 */
+}
+function leavePreview(){
+  previewing=false;clearInput();
+  capturePending=false;$('photoStatus').textContent='';
+  if(photoTime>=0)timeIdx=photoTime;
+  cycle=TIMES[timeIdx].t===null;
+  if(!cycle)tod=todTarget=TIMES[timeIdx].t;
+  $('timeLbl').textContent=TIMES[timeIdx].n;
+  $('tour').hidden=true;$('ui').classList.remove('hidden');$('ui').inert=false;
+  $('start').classList.remove('gone');$('start').inert=false;
+  resetTrain();lastZone=-1;setView(3);
+  orbitYaw=0.77;orbitDist=15;orbitPitch=0.105;
+  for(const p of smoke)p.s.visible=false;
+}
+$('tourOpen').onclick=()=>previewSite('station');
+$('photoTime').onclick=nextPhotoTime;
+$('shutter').onclick=requestPhoto;
+for(const button of $('tour').querySelectorAll('[data-site]'))
+  button.onclick=()=>previewSite(button.dataset.site);
+$('depart').onclick=()=>{leavePreview();$('go').click();};

@@ -1,0 +1,244 @@
+/* 樹木、花草、岩石模型 */
+'use strict';
+
+/* ================= prototypes ================= */
+const TREE_PROTO={},TREE_LEAF={};
+// 葉片朝枝條外側展開，較暗的葉背與較亮的主脈分開畫。
+function broadleafTexture(){
+  const c=document.createElement('canvas'),r=mulberry32(310);
+  c.width=c.height=1024;
+  const g=c.getContext('2d');
+  g.translate(512,512);
+  for(let i=0;i<46;i++){
+    const from=i<10?0:90+170*r(),face=i*2.4+r()*0.4;
+    g.save();g.rotate(face);g.translate(from,0);g.rotate((r()-0.5)*1.5);
+    const span=Math.min(120+170*r(),470-from);
+    g.lineWidth=4;g.strokeStyle='#a38668';
+    g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(0.44*span,19,span,0);g.stroke();
+    for(let j=0;j<13;j++){
+      const u=(j+1)/13,side=(j%2)*2-1;
+      g.save();g.translate(u*span,38*u*(1-u));
+      g.rotate(side*(0.45+0.83*r()));
+      const l=31+r()*34,w=l*(0.21+0.14*r()),v=Math.round(125+70*u+60*r());
+      const tint=g.createLinearGradient(0,-w,0,w);
+      for(const [t,s] of [[0,0.76],[0.49,1.06],[0.5,0.82],[1,1.03]]){
+        tint.addColorStop(t,'rgb('+[v*s,v*s*1.02,v*s*0.88].map(Math.round).join(',')+')');
+      }
+      g.fillStyle=tint;g.beginPath();g.moveTo(0,0);
+      g.bezierCurveTo(l*0.2,-w*1.55,l*0.63,-w,l,0);
+      g.bezierCurveTo(l*0.67,w*0.8,l*0.28,w*1.54,0,0);g.fill();
+      g.strokeStyle='rgba(248,242,190,0.55)';g.lineWidth=1.3;
+      g.beginPath();g.moveTo(0,0);g.lineTo(l*0.92,0);
+      for(let k=1;k<=4;k++)for(const sign of [-1,1]){
+        const x=k*0.155*l;
+        g.moveTo(x,0);g.lineTo(x+0.16*l,sign*w*(0.9-0.09*k));
+      }
+      g.stroke();g.restore();
+    }
+    g.restore();
+  }
+  return crispTexture(c,0.45);
+}
+const LEAF_TEX=broadleafTexture();
+const leafMat=keep(new STD({map:LEAF_TEX,alphaTest:0.45,side:THREE.DoubleSide,vertexColors:true,roughness:0.9,envMapIntensity:0.2}));
+const leafDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:LEAF_TEX,alphaTest:0.45,side:THREE.DoubleSide});
+function leafCards(lobes,col,seed){let s=seed;const r=()=>{s=(s*16807)%2147483647;return s/2147483647;};const P=[],N=[],U=[],Cc=[];const cc=new THREE.Color();const q=new THREE.Quaternion(),eu=new THREE.Euler(),v3=new THREE.Vector3();
+  for(const [cx,cy,cz,Rr,n0] of lobes){const n=Math.round(n0*2.1);for(let k=0;k<n;k++){const u=r()*6.28,v=Math.acos(2*r()-1),rr=Math.cbrt(r())*Rr*0.86;const px=cx+Math.sin(v)*Math.cos(u)*rr,py=cy+Math.cos(v)*rr*0.8,pz=cz+Math.sin(v)*Math.sin(u)*rr;
+    const nx=px-cx,ny=(py-cy)+Rr*0.3,nz=pz-cz;const nl=Math.hypot(nx,ny,nz)||1;eu.set(r()*6.28,r()*6.28,r()*6.28);q.setFromEuler(eu);const sz=Rr*(0.66+r()*0.42);
+    const cs=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>v3.set(a*sz*0.5,b*sz*0.5,0).applyQuaternion(q).toArray());cc.set(col[Math.floor(r()*col.length)]);const j=0.85+r()*0.3;
+    cs.push([0,0.16*sz,0]);
+    for(const id of ([0,1,4,1,2,4,2,3,4,3,0,4])){
+      const cv=cs[id],curve=0.98/sz;
+      P.push(px+cv[0],py+cv[1],pz+cv[2]);
+      N.push(nx/nl+curve*cv[0],ny/nl+curve*cv[1],nz/nl+curve*cv[2]);
+      U.push(id===4?0.5:(id===1||id===2)?1:0,id===4?0.5:id>=2?1:0);
+      const b=j*(0.87+0.18*(py+cv[1]-cy)/Rr+0.17*rr/Rr);
+      Cc.push(cc.r*b,cc.g*b,cc.b*b);
+    }
+  }}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.setAttribute('color',new THREE.Float32BufferAttribute(Cc,3));g.computeBoundingSphere();g.userData.keep=true;return g;}
+{let rs=5;const rr=()=>{rs=(rs*16807)%2147483647;return rs/2147483647;};
+ let l=[],A=grp(l,0,0,0,0);A(Cy(0.08,0.15,1.8,6),0x4a3626,0,0.9,0);const pc=[0x1d3522,0x213b26,0x25422a,0x29482e,0x2d4f32,0x315636];for(let k=0;k<6;k++)A(Co(1.0-k*0.15,1.15,9),pc[k],(rr()-0.5)*0.06,1.25+k*0.52,(rr()-0.5)*0.06,0,rr()*6,0);TREE_PROTO.pine=mergeGeos(l);
+ const trunk=(w)=>{const l2=[],B=grp(l2,0,0,0,0);B(Cy(0.1,0.17,1.9,7),w,0,0.95,0);B(Cy(0.035,0.07,1.0,5),w,0.28,1.75,0.1,0,0,-0.75);B(Cy(0.035,0.07,1.0,5),w,-0.28,1.8,-0.1,0,0,0.75);B(Cy(0.03,0.06,0.9,5),w,0,1.85,0.3,0.75,0,0);return mergeGeos(l2);};
+ TREE_PROTO.broad=trunk(0x4d3a2a);TREE_PROTO.autumn=trunk(0x4d3a2a);
+ const LB=[[0,2.3,0,0.95,15],[0.5,2.0,0.25,0.7,10],[-0.5,2.05,-0.3,0.68,10],[0.1,2.85,-0.1,0.6,8]];
+ TREE_LEAF.broad=leafCards(LB,[0x3f5f26,0x4a6b2c,0x36521f,0x56783a],11);TREE_LEAF.autumn=leafCards(LB,[0xb85a1e,0xc9772a,0x9a3a1a,0xd49a3a],13);
+ l=[];A=grp(l,0,0,0,0);A(Cy(0.06,0.09,2.6,6),0xe4e2da,0,1.3,0);for(const y of [0.5,0.9,1.4,1.8,2.2])A(Bx(0.12,0.04,0.12),0x2a2a2a,0,y,0,0,y*3,0);A(Cy(0.025,0.045,0.8,5),0xd8d6ce,0.2,2.1,0.05,0,0,-0.7);TREE_PROTO.birch=mergeGeos(l);
+ TREE_LEAF.birch=leafCards([[0,2.55,0,0.62,11],[0.3,2.15,0.15,0.48,7],[-0.25,2.95,-0.1,0.42,6]],[0x6f8f3a,0x7d9c44,0x5f7f30],17);
+ TREE_PROTO.bush=null;TREE_LEAF.bush=leafCards([[0,0.35,0,0.6,9],[0.45,0.3,0.15,0.45,6],[-0.4,0.28,-0.2,0.4,6]],[0x3d5a26,0x47662c,0x334d20],19);
+}
+const SHROOM_PROTO=(()=>{const l=[],A=grp(l,0,0,0,0);A(Cy(0.12,0.16,0.5,8),0xf5efe0,0,0.25,0);A(Sp(0.38,10,6,true).scale(1,0.75,1),0xd93a2b,0,0.48,0);for(let k=0;k<5;k++){const a=k*1.3;A(Ic(0.05),0xffffff,Math.cos(a)*0.22,0.7,Math.sin(a)*0.22);}A(Cy(0.08,0.1,0.3,8),0xf5efe0,0.4,0.15,0.2);A(Sp(0.22,10,6,true).scale(1,0.7,1),0xe8a33d,0.4,0.29,0.2);const g=mergeGeos(l);g.userData.keep=true;return g;})();
+{let l=[],A=grp(l,0,0,0,0);A(Cy(0.08,0.12,1.2,5),0x5a3e2a,0,0.6,0);const sc=[0x16291c,0x1a2f20,0x1e3524,0x223b28,0x26422c,0x2a4830,0x2e4e34,0x325438];for(let k=0;k<8;k++)A(Co(0.82-k*0.09,0.95,9),sc[k],0,1.2+k*0.5,0,0,k*0.7,0);TREE_PROTO.spruce=mergeGeos(l);
+ TREE_PROTO.spruce.userData.keep=true;}
+const ROCK_PROTO=new THREE.DodecahedronGeometry(1,0);
+const FLOWER_PROTO=(()=>{const l=[],A=grp(l,0,0,0,0);A(Ic(0.3),0xffffff,0,0,0);A(Cy(0.03,0.03,0.4,4),0x4a8a3a,0,-0.2,0);return mergeGeos(l);})();
+[TREE_PROTO.pine,TREE_PROTO.broad,TREE_PROTO.birch,TREE_PROTO.autumn,TREE_PROTO.bush,ROCK_PROTO,FLOWER_PROTO].filter(Boolean).forEach(g=>g.userData.keep=true);
+
+/* 寫實畫質：用一片片帶針葉的枝條組成松樹與雲杉，取代圓錐 */
+const NEEDLE=new Set(['pine','spruce']);
+// 四種枝條共用一張貼圖：上排是雲杉（短針、側枝密），下排是松樹（長針、側枝疏）。
+let needleCanvas=null;
+const NEEDLE_TEX=(()=>{
+  const S=1024,c=document.createElement('canvas'),r=mulberry32(773);
+  c.width=c.height=S*2;
+  const g=c.getContext('2d');g.lineCap='round';
+  /* 一段小枝：先畫木質，再沿兩側排針葉，越靠近枝梢越嫩綠 */
+  function twig(x,y,a,len,bend,kind,wood,young){
+    const at=u=>{const k=bend*u*u;return [x+Math.cos(a)*len*u-Math.sin(a)*k,y+Math.sin(a)*len*u+Math.cos(a)*k,a+2*bend*u/len];};
+    g.strokeStyle='#5d4632';g.lineWidth=wood;g.beginPath();g.moveTo(x,y);
+    for(let u=0.2;u<1.01;u+=0.2){const p=at(u);g.lineTo(p[0],p[1]);}g.stroke();
+    const n=Math.ceil(len/kind.gap);
+    for(let tone=0;tone<3;tone++){
+      const v=young*(74+68*tone);
+      g.strokeStyle='rgb('+[v*0.94,v,v*0.74].map(k=>Math.min(255,Math.round(k))).join(',')+')';
+      g.lineWidth=kind.width;g.beginPath();
+      for(let i=0;i<n;i++)for(const s of [-1,1]){
+        if(Math.floor(r()*3)!==tone)continue;
+        const u=(i+r())/n,p=at(u),b=p[2]+s*(kind.open+(r()-0.5)*0.5)*(1-0.55*u),l=kind.needle*(0.7+0.5*r());
+        g.moveTo(p[0],p[1]);g.lineTo(p[0]+Math.cos(b)*l,p[1]+Math.sin(b)*l);
+      }
+      g.stroke();
+    }
+    return at;
+  }
+  const spruce={gap:3.1,needle:13,width:1.9,open:0.92,side:23,spread:0.90,sub:41},
+        pine={gap:2.9,needle:25,width:1.8,open:0.66,side:15,spread:0.80,sub:70};
+  for(let i=0;i<4;i++){
+    const kind=i<2?spruce:pine;
+    g.save();g.beginPath();g.rect((i%2)*S+4,(i>>1)*S+4,S-8,S-8);g.clip();
+    g.translate((i%2)*S,(i>>1)*S);
+    const axis=twig(5,S/2,0,S-50,(r()-0.5)*70,kind,9,0.95);
+    for(let k=0;k<kind.side;k++){
+      const u=0.05+0.91*(k+0.7*r())/kind.side,p=axis(u),s=k%2?1:-1;
+      const len=(445*Math.pow(1-u,0.72)*(0.68+0.40*r())+34)*Math.min(1,0.55+u*2.2);
+      const a=p[2]+s*(kind.spread+(r()-0.5)*0.34-0.25*u);
+      const lateral=twig(p[0],p[1],a,len,-s*len*0.16*r(),kind,4.5,0.98+0.14*u);
+      for(let j=1;j<Math.floor(len/kind.sub);j++){
+        const t=j*kind.sub/len,q=lateral(t),z=j%2?1:-1;
+        twig(q[0],q[1],q[2]+z*(kind.spread*0.86+(r()-0.5)*0.4),(len*0.30*(1-t)+17)*(0.7+0.5*r()),0,kind,2.4,0.96+0.24*t);
+      }
+    }
+    g.restore();
+  }
+  needleCanvas=c;return crispTexture(c,0.35);
+})();
+const needleMat=keep(new STD({map:NEEDLE_TEX,alphaTest:0.35,side:THREE.DoubleSide,vertexColors:true,roughness:0.92,envMapIntensity:0.22}));
+const needleDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:NEEDLE_TEX,alphaTest:0.35,side:THREE.DoubleSide});
+const shoots={},shootFinish={mat:needleMat,depth:needleDepth};
+/* 枝條：沿主軸折成兩半，兩側略為下垂，所以從任何角度看都不會是一張平面 */
+function sprayMesh(){
+  const P=[],N=[],U=[],Q=[],lift=new THREE.Vector3(),v=new THREE.Vector3();
+  function add(root,dir,side,o){
+    lift.crossVectors(side,dir).normalize();if(lift.y<0)lift.negate();
+    const at=(u,e)=>{
+      const t=o.roll+(u-0.5)*o.twist,w=o.width*e;
+      v.copy(root).addScaledVector(dir,o.len*u).addScaledVector(side,w*Math.cos(t)).addScaledVector(lift,w*Math.sin(t)-Math.abs(w)*o.fold);
+      v.y-=o.len*(o.sag*u*(1-u)+o.drop*u);
+      P.push(v.x,v.y,v.z);
+      U.push((o.tile%2+0.004+0.992*u)*0.5,((o.tile>>1)+0.5+0.496*e)*0.5);
+      const out=Math.hypot(v.x,v.z)||1,k=e*0.5+Math.sin(t)*0.3;
+      N.push(v.x/out*0.72+side.x*k,0.62+0.42*u,v.z/out*0.72+side.z*k);
+      const b=o.shade*(o.inner+(1-o.inner)*u);Q.push(o.col.r*b,o.col.g*b,o.col.b*b);
+    };
+    for(const s of [-1,1])for(let j=0;j<o.parts;j++){
+      const a=j/o.parts,b=(j+1)/o.parts;
+      at(a,0);at(b,0);at(b,s);at(a,0);at(b,s);at(a,s);
+    }
+  }
+  function geometry(){
+    const g=new THREE.BufferGeometry();
+    for(const [name,data,n] of [['position',P,3],['normal',N,3],['uv',U,2],['color',Q,3]])
+      g.setAttribute(name,new THREE.Float32BufferAttribute(data,n));
+    g.userData.keep=true;return g;
+  }
+  return {add,geometry};
+}
+function conifer(o){let s=o.seed;const r=()=>{s=(s*16807)%2147483647;return s/2147483647;};
+  const tree=sprayMesh(),near=sprayMesh(),detail=mulberry32(o.seed+738),V=(x,y,z)=>new THREE.Vector3(x,y,z);
+  // 枝條沿著樹幹錯開，梢頭往上長，低處老枝下垂。
+  const step=(o.y1-o.y0)/(o.layers-1),base=o.kind==='pine'?2:0;
+  for(let k=0;k<o.layers;k++){const f=k/(o.layers-1),R=(o.r0*Math.pow(1-f,0.78)+0.19)*(0.90+r()*0.22),n=Math.round(o.n*(1-f*0.45)),off=r()*6.28;
+    for(let i=0;i<n;i++){
+      const a=off+i/n*6.283+(r()-0.5)*0.44,ca=Math.cos(a),sa=Math.sin(a);
+      const y=o.y0+step*(k+(r()-0.5)*1.38),len=R*(0.71+r()*0.58);
+      const drop=o.droop*(1-f)+(r()-0.5)*0.36-0.95*f**6,sag=0.30+0.16*Math.cos(k*3+i);
+      const col=new THREE.Color(o.col[Math.floor(r()*o.col.length)]),shade=0.86+r()*0.32;
+      const root=V(0,y,0),dir=V(ca,0,sa),side=V(-sa,0,ca),tile=base+(k+i)%2;
+      tree.add(root,dir,side,{len,width:len*0.50+0.05,roll:(r()-0.5)*(i%3===0?1.9:0.9),twist:0.5*Math.sin(3*k+i),
+        fold:0.24+0.22*r(),sag,drop,parts:len>0.62?2:1,tile,col,shade:shade*(0.98+0.10*f),inner:0.55});
+      // 近看時，長枝上再長出往上下左右伸展的小枝，補出厚度。
+      if(len<0.55)continue;
+      for(let j=0;j<9;j++){
+        const u=0.22+j*0.085,turn=(j%2?1:-1)*(0.35+0.75*detail()),rise=(detail()-0.36)*0.95;
+        const p=V(ca*len*u,y-len*(sag*u*(1-u)+drop*u),sa*len*u);
+        const d=V(Math.cos(a+turn),rise-drop*0.5,Math.sin(a+turn)).normalize();
+        const l=len*(1.18-u)*(0.40+0.16*detail());
+        near.add(p,d,V(-Math.sin(a+turn),0,Math.cos(a+turn)),{len:l,width:l*0.44,roll:(detail()-0.5)*1.5,twist:0,
+          fold:0.35,sag:0.1,drop:0,parts:1,tile:base+j%2,col,shade:shade*(0.60+0.52*u),inner:0.72});
+      }
+    }
+  }
+  shoots[o.kind]=near.geometry();
+  return tree.geometry();}
+// 樹根加寬，樹幹逐段收細，讓白樺和松樹從側面看也有自然的分叉。
+function treeSkeleton(h,w,col,birch,rise=birch?0.46:0.08){
+  const pieces=[],r=mulberry32(col);
+  const add=(a,b,w0,w1,n)=>pieces.push([limb(a,b,w0,w1,n),col]);
+  const trunk=[[0,-w,0],[0.016,0.34,-0.012],[0.047,h*0.41,0.016],
+    [birch?-0.066:0.014,h*0.70,0.042],[birch?-0.19:0,h,0]];
+  const radii=[1.59,1.05,0.79,0.52,0.09];
+  for(let j=0;j<4;j++)add(trunk[j],trunk[j+1],w*radii[j],w*radii[j+1],8);
+  for(let i=0;i<6;i++){
+    const a=i*2.4,dx=Math.cos(a),dz=Math.sin(a);
+    const reach=w*(2.2+0.44*Math.sin(7.4*i));
+    const knee=[dx*reach,0.08+w*0.24,dz*reach];
+    add([dx*w*0.45,0.21+0.14*r(),dz*w*0.45],knee,w*0.72,w*0.46,6);
+    add(knee,[dx*reach*1.39+dz*w*0.51,-reach*1.28,dz*reach*1.39-dx*w*0.51],w*0.47,w*0.12,5);
+    const y=h*(0.37+0.067*i),len=birch?0.26+0.23*r():0.38+0.28*r();
+    const tip=[dx*len,y+rise,dz*len];
+    add([birch?0:0.024,y,0.02],tip,w*0.36,w*0.108,5);
+    if(birch)add(tip,[tip[0]*1.28,tip[1]+0.33,tip[2]*1.17],w*0.14,0.004,4);
+  }
+  const g=mergeGeos(pieces);g.userData.keep=true;return g;
+}
+const barkMat=keep(TM({vertexColors:true,roughness:0.92,envMapIntensity:0.38}));
+barkMat.onBeforeCompile=sh=>{
+  sh.uniforms.barkMap={value:FINISH_TEX};
+  sh.vertexShader='varying vec4 barkP;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
+    barkP=vec4(position+vec3(0.,fract(instanceMatrix[3].x*0.32),0.),position.y);`);
+  sh.fragmentShader='varying vec4 barkP;uniform sampler2D barkMap;\n'+sh.fragmentShader.replace(
+    '#include <color_fragment>',`#include <color_fragment>
+    vec2 wrap=vec2(atan(barkP.z,barkP.x)*0.159155,barkP.y);
+    float flake=texture2D(barkMap,wrap*vec2(2.,0.43)).r;
+    float ridge=texture2D(barkMap,wrap*vec2(3.,0.18)+flake*0.061).g;
+    float scar=texture2D(barkMap,wrap*vec2(1.,3.3)+flake*0.06).g;
+    float whiteBark=smoothstep(0.21,0.44,diffuseColor.r);
+    float tpV=mix(ridge,scar,whiteBark)*0.48+flake*0.52;
+    diffuseColor.rgb*=clamp(0.92+1.7*(tpV-0.5),0.17,1.4);
+    // 白樺：橫向的細長皮孔，加上枝節附近較大塊的黑色疤痕，越靠近根部越粗糙。
+    float up=barkP.y*31.+flake*0.9,row=floor(up),turn=floor(fract(sin(row*12.99)*437.58)*7.);
+    float cell=wrap.x*7.+turn,seedL=fract(sin(mod(floor(cell),7.)*127.1+row*311.7)*437.58);
+    float dash=step(0.38,seedL)*(1.-smoothstep(0.30*seedL,0.50*seedL,abs(fract(cell)-0.5)))
+      *(1.-smoothstep(0.10,0.26,abs(fract(up)-0.5)))*clamp(1.4-2.*fwidth(barkP.y*31.),0.,1.);
+    float up2=barkP.y*2.1+0.4,row2=floor(up2),spot=fract(sin(row2*78.2)*437.58);
+    vec2 blot=vec2(abs(fract(wrap.x+0.5-spot)-0.5)*2.6,(fract(up2)-0.3-0.4*spot)*1.9);
+    float scarred=(1.-smoothstep(0.30,0.44,length(blot)+0.75*(flake-0.5)))*step(0.35,fract(spot*7.3));
+    float baseShade=1.-smoothstep(0.04,0.46,barkP.w+0.56*(ridge-0.5));
+    float dark=max(max(0.95*dash,scarred),0.8*baseShade);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.13,0.115,0.10)*(0.7+0.6*flake),whiteBark*dark*0.9);
+    float moss=baseShade*smoothstep(0.46,0.63,ridge*0.65+flake*0.35);
+    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.084,0.112,0.038)*(0.36+flake),moss*0.83);
+    diffuseColor.rgb*=1.-baseShade*0.32;
+    `).replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>'+bumpCode(0.018));
+};
+TREE_PROTO.pine=treeSkeleton(4.5,0.13,0x5a4634,false);
+TREE_PROTO.spruce=treeSkeleton(5.3,0.11,0x503b28,false);
+TREE_PROTO.broad=TREE_PROTO.autumn=treeSkeleton(2.75,0.082,0x6a5846,false,0.42);
+TREE_PROTO.birch=treeSkeleton(2.93,0.058,0xc4bfb2,true);
+TREE_LEAF.pine=conifer({kind:'pine',seed:41,layers:18,n:10,y0:0.95,y1:4.55,r0:1.2,droop:0.30,col:[0x6f8a4a,0x7b9552,0x62804a]});
+TREE_LEAF.spruce=conifer({kind:'spruce',seed:43,layers:22,n:10,y0:0.6,y1:5.35,r0:1.08,droop:0.46,col:[0x587546,0x64804d,0x4d6a42]});
+for(const m of [leafMat,needleMat])foliage(m,true).alphaToCoverage=true;
+const barkDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking});
+windInBranches(leafMat,leafDepth);
+windInBranches(needleMat,needleDepth);
+windInBranches(barkMat,barkDepth,'trunk');
