@@ -1,7 +1,9 @@
-/* 平交道：柏油路、標線、遮斷機、警示牌，兩端各有一個迴轉道讓車子來回 */
+/* 平交道：柏油路、標線、遮斷機、警示牌。兩端各有一個圓環，野外道路從那裡接出去；鎮上的平交道直接接在街尾的圓環 */
 'use strict';
 
-const LOOP_R = 6.2; /* 迴轉道的半徑 */
+const LOOP_R = 6.2; /* 野外平交道兩端圓環的半徑 */
+/* 這一段鐵道前後 r 公尺都在平地上，不是橋也不是隧道 */
+const openTrack = (s, r) => range(-r, r, 2).every(d => { const i = idxOf(s + d); return BR[i] <= 0.05 && TUL[i] <= 0.05; });
 /* 這一點是不是在平交道的馬路上；m 是另外多留的寬度 */
 function onCrossingRoad(cr, x, z, m) {
   const dx = x - cr.x, dz = z - cr.z, w = dx * cr.tx + dz * cr.tz, o = dx * cr.sx + dz * cr.sz; if (Math.abs(w) > LOOP_R + m || o < -cr.e[0] - LOOP_R - m || o > cr.e[1] + LOOP_R + m) return false;
@@ -15,15 +17,17 @@ function roadDisc(list, x, z, r, height, island) {
 class CrossRoad extends Street {
   constructor(f, a, b, height, rows) { super(0, 1, a, b, rows, (o, w) => { const x = f.x + f.sx * o + f.tx * w, z = f.z + f.sz * o + f.tz * w; return [x, height(o, w, x, z), z]; }); }
 }
-function buildCrossing(sc, rand) {
-  const f = frameAt(sc, 0), cr = { s: sc, arms: [], down: 0, active: false, lamps: [], x: f.x, z: f.z, sx: f.sx, sz: f.sz, tx: f.tx, tz: f.tz, e: [0, 0] }, own = mulberry32(seed ^ Math.round(sc * 7)); rand(); rand();
+/* town 是鎮上的平交道兩邊的圓環 [-o 那側, +o 那側]；不給就自己在兩端蓋圓環 */
+function buildCrossing(sc, town) {
+  const f = frameAt(sc, 0), cr = { town: !!town, reach: town ? 95 : 150, s: sc, arms: [], down: 0, active: false, lamps: [], x: f.x, z: f.z, sx: f.sx, sz: f.sz, tx: f.tx, tz: f.tz, e: [0, 0] }, own = mulberry32(seed ^ Math.round(sc * 7));
   /* 馬路往兩邊延伸，遇到水邊或陡坡就在那之前迴轉 */
-  [-1, 1].forEach((s, i) => { let o = 26, h = baseH(f.x + f.sx * s * 20, f.z + f.sz * s * 20); for (let q = 26; q <= 84; q += 4) { const x = f.x + f.sx * s * q, z = f.z + f.sz * s * q, k = baseH(x, z); nearest(x, z); if (k < waterY + 1.6 || Math.abs(k - h) > 1.5 || NT_d < Math.min(q, 60) * 0.7 || townSpot(x, z)) break; h = k; o = q; } cr.e[i] = Math.max(26, o - LOOP_R); });
+  if (town) cr.e = town.map(n => ROUND_O - n.r + 0.6); else [-1, 1].forEach((s, i) => { let o = 26, h = baseH(f.x + f.sx * s * 20, f.z + f.sz * s * 20); for (let q = 26; q <= 84; q += 4) { const x = f.x + f.sx * s * q, z = f.z + f.sz * s * q, k = baseH(x, z); nearest(x, z); if (k < waterY + 1.6 || Math.abs(k - h) > 1.5 || NT_d < Math.min(q, 60) * 0.7 || townSpot(x, z)) break; h = k; o = q; } cr.e[i] = Math.max(26, o - LOOP_R); });
   const land = (x, z) => Math.max(terrainH(x, z), groundY(x, z)) + 0.10, level = f.y + 0.195;
-  const height = (o, w, x, z) => { const a = Math.abs(o), y = land(x, z); return a < 4.2 ? level : a < 15 ? Math.max(lerp(level, y, smooth(4.2, 15, a)), a > 9 ? y : -1e9) : y; };
+  const height = (o, w, x, z) => { const a = Math.abs(o), y = land(x, z); return a < 4.2 ? level : a < 15 ? Math.max(lerp(level, y, smooth(4.2, 15, a)), a > 9 ? y : -1e9) : y + (town ? 0.05 * smooth(15, 23, a) : 0); };
   const road = 0x5c5d5e, dirt = 0x8a7d68, rows = [{ o: -3.95, y: 0, c: dirt, k: SK.gravel }, { o: -3.2, y: 0, c: road, k: SK.road }, { o: -1.6, y: 0, c: road, k: SK.road }, { o: 0, y: 0, c: road, k: SK.road }, { o: 1.6, y: 0, c: road, k: SK.road }, { o: 3.2, y: 0, c: dirt, k: SK.gravel }, { o: 3.95, y: 0 }];
   const st = new CrossRoad(f, -cr.e[0], cr.e[1], height, rows), list = [], paint = [], plates = new Plates(), bag = new PropBag(); st.build(list);
-  for (const s of [-1, 1]) { const o = s < 0 ? -cr.e[0] : cr.e[1]; roadDisc(list, f.x + f.sx * o, f.z + f.sz * o, LOOP_R, (x, z) => land(x, z), 1.9); const p = [f.x + f.sx * o, land(f.x + f.sx * o, f.z + f.sz * o), f.z + f.sz * o]; blooms(grp(list, p[0], p[1] + 0.25, p[2], 0), 0, 0, 0, 2.4, 2.4, own, [0xc93f56, 0xd9a63a, 0xf0e2d0], 130); signPost(list, plates, p, Math.atan2(f.sx * -s, f.sz * -s), [[SIGN.round, 0.6]], 2.1); }
+  const ends = town || [-1, 1].map(s => { const o = s < 0 ? -cr.e[0] : cr.e[1]; return addDisc(f.x + f.sx * o, f.z + f.sz * o, LOOP_R, { out: Math.atan2(f.sz * s, f.sx * s) }); }); if (!town) { ends[0].twin = ends[1]; ends[1].twin = ends[0]; }
+  if (!town) for (const s of [-1, 1]) { const o = s < 0 ? -cr.e[0] : cr.e[1]; roadDisc(list, f.x + f.sx * o, f.z + f.sz * o, LOOP_R, (x, z) => land(x, z), 1.9); const p = [f.x + f.sx * o, land(f.x + f.sx * o, f.z + f.sz * o), f.z + f.sz * o]; blooms(grp(list, p[0], p[1] + 0.25, p[2], 0), 0, 0, 0, 2.4, 2.4, own, [0xc93f56, 0xd9a63a, 0xf0e2d0], 130); signPost(list, plates, p, Math.atan2(f.sx * -s, f.sz * -s), [[SIGN.round, 0.6]], 2.1); }
   /* 標線：黃虛線、白邊線、停止線、「慢」 */
   for (const [a, b] of [[-cr.e[0] + 6, -9], [9, cr.e[1] - 6]]) { for (let q = a; q < b - 0.5; q += 5) { const near = Math.min(Math.abs(q), Math.abs(q + 5)) < 26; mark(paint, st, q, Math.min(b, q + (near ? 5 : 2.6)), -0.06, 0.06, LINE_Y); } for (const w of [-3.02, 3.02]) mark(paint, st, a, b, w - 0.05, w + 0.05, LINE_W); }
   for (const s of [-1, 1]) { mark(paint, st, s * 8.4, s * 8.85, s > 0 ? 0.1 : -2.95, s > 0 ? 2.95 : -0.1, LINE_W); if (cr.e[s > 0 ? 1 : 0] > 24) { const p = st.at(s * 19, s * 1.55); plates.add(plateGeo(SIGN.slow, 1.5, 3.0), p[0], p[1] + 0.03, p[2], Math.atan2(-f.sx * s, -f.sz * s) + Math.PI, -Math.PI / 2 - Math.asin(clamp((st.at(s * 20, s * 1.55)[1] - st.at(s * 18, s * 1.55)[1]) / 2, -0.5, 0.5)) * 1); } for (let k = 0; k < 3; k++) mark(paint, st, s * (12 + k * 1.1), s * (12.4 + k * 1.1), s > 0 ? 0.1 : -2.95, s > 0 ? 2.95 : -0.1, LINE_W); }
@@ -49,14 +53,10 @@ function buildCrossing(sc, rand) {
     /* 路旁：護欄、反光柱、預告標誌、控制箱、電線 */
     for (const w of [-4.5, 4.5]) { for (let k = 0; k < 3; k++) { const p = st.at(s * (4.2 + k * 1.5), w * 0.87), F = grp(list, p[0] + f.tx * (w - w * 0.87), Math.min(p[1], land(p[0] + f.tx * (w * 0.13), p[2] + f.tz * (w * 0.13)) + 0.3), p[2] + f.tz * (w - w * 0.87), f.hd); if (w * s > 0 && k > 0) continue; F(as(SK.paint, RB(0.11, 0.95, 0.11, 0.015)), 0xd9d4c4, 0, 0.42, 0); F(as(SK.paint, RB(0.115, 0.13, 0.115, 0.01)), 0xb23a2c, 0, 0.74, 0); } }
     for (let o = 20; o < cr.e[s > 0 ? 1 : 0] - 4; o += 9) for (const w of [-3.7, 3.7]) { const p = st.at(s * o, w), F = grp(list, p[0], p[1] - 0.05, p[2], 0); F(as(SK.paint, RB(0.09, 0.78, 0.09, 0.02)), 0xe0dccf, 0, 0.36, 0); F(as(SK.paint, RB(0.095, 0.09, 0.095, 0.01)), w * s > 0 ? 0xc9622a : 0xb23a2c, 0, 0.62, 0); }
-    const far = cr.e[s > 0 ? 1 : 0]; { const o = Math.min(34, far - 5), p = st.at(s * o, s * 3.8); signPost(list, plates, p, face, [[SIGN.rail, 0.82], [SIGN.limit, 0.56]], 3.05); } { const p = st.at(s * 13.5, -s * 3.85); signPost(list, plates, p, face + Math.PI, [[SIGN.limit, 0.56]], 2.5); }
+    const far = cr.e[s > 0 ? 1 : 0]; { const o = Math.min(34, far - (town ? 3.5 : 5)), p = st.at(s * o, s * 3.8); signPost(list, plates, p, face, [[SIGN.rail, 0.82], [SIGN.limit, 0.56]], 3.05); } { const p = st.at(s * 13.5, -s * 3.85); signPost(list, plates, p, face + Math.PI, [[SIGN.limit, 0.56]], 2.5); }
     if (s > 0) { const p = [f.x + f.sx * 4.6 + f.tx * -6.2, 0, f.z + f.sz * 4.6 + f.tz * -6.2]; p[1] = land(p[0], p[2]) - 0.14; bag.put('cabinet', p, face, 1.1); }
   }
   meshOf(list, vcMat); meshOf(paint, paintMat, null, false); plates.flush(); bag.flush(); crossings.push(cr);
-  /* 車道：靠右行駛，兩端繞圓環回頭 */
-  const path = [], a = -cr.e[0], b = cr.e[1], R = 3.95; for (let o = a + 7; o <= b - 7; o += 2) path.push([o, -1.55]);
-  for (const t of [-2.35, -1.7, -1, -0.35, 0.35, 1, 1.7, 2.35]) path.push([b + Math.cos(t) * R, Math.sin(t) * R]); for (let o = b - 7; o >= a + 7; o -= 2) path.push([o, 1.55]); for (const t of [-2.35, -1.7, -1, -0.35, 0.35, 1, 1.7, 2.35]) path.push([a - Math.cos(t) * R, -Math.sin(t) * R]);
-  const loop = new Loop(path.map(([o, w]) => { const p = o > a && o < b ? st.at(o, w) : null, x = f.x + f.sx * o + f.tx * w, z = f.z + f.sz * o + f.tz * w; return p || [x, land(x, z) + 0.012, z]; }));
-  const shut = () => cr.active || cr.down > 0.02; loop.stop(st.at(-9.3, -1.55), shut); loop.stop(st.at(9.3, 1.55), shut);
-  const n = 2 + Math.floor(own() * 2); for (let i = 0; i < n; i++) loop.add(['sedan', 'hatch', 'van', 'hatch', 'sedan'][Math.floor(own() * 5)], (i + own() * 0.5) / n, own); ROADS.push(loop);
+  const shut = () => cr.active || cr.down > 0.02, tip = town ? 0 : LOOP_R - 0.7;
+  addEdge({ A: ends[0], B: ends[1], at: (s, o) => st.at(s, -o), s0: -cr.e[0] + tip, s1: cr.e[1] - tip, lane: 1.55, gap: 60, stops: [{ s: -9.3, d: 1, shut }, { s: 9.3, d: -1, shut }] });
 }

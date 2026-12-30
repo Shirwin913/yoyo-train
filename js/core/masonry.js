@@ -2,7 +2,7 @@
 'use strict';
 
 /* 每個零件可以標上一種表面。合併成一個模型後，著色器依標記決定畫法，不必拆成很多材質 */
-const SK = { plaster: 1, brick: 2, stone: 3, wood: 4, tile: 5, iron: 6, flag: 7, sett: 8, lap: 9, board: 10, tactile: 11, match: 12, paint: 14, leaf: 15, road: 16, gravel: 17, glass: 20 };
+const SK = { plaster: 1, brick: 2, stone: 3, wood: 4, tile: 5, iron: 6, flag: 7, sett: 8, lap: 9, board: 10, tactile: 11, match: 12, paint: 14, leaf: 15, road: 16, gravel: 17, rubble: 18, glass: 20 };
 /* 這幾種沿著零件本身的長邊取樣；其他的沿著整棟建築取樣，相鄰的牆面才接得起來 */
 const OWN_GRAIN = new Set([SK.wood, SK.iron, SK.paint, SK.leaf, SK.glass]);
 
@@ -98,7 +98,7 @@ float foot = max(length(gx), length(gy));
 float blot = (texture2D(tpTex, sp * 0.061 + 0.13).g - 0.64) * 2.6;
 float spot = (texture2D(tpTex, sp * 0.37).g - 0.64) * 2.6;
 float streak = texture2D(tpTex, vec2(sp.x * 0.83, sp.y * 0.045)).g;
-float tpV = 0.0, gloss = 0.9, steel = 0.0, wall = 0.0;
+float tpV = 0.0, gloss = 0.9, steel = 0.0, wall = 0.0, pool = 0.0, still = 0.0;
 if (vTone.w > 0.5) { /* 同一款房子，牆、屋瓦、門窗板各有自己的顏色 */
   float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
   if (kind == 1 && lum > 0.3) diffuseColor.rgb = WALL_TONE[int(vTone.x * 9.99)] * min(lum / 0.62, 1.12);
@@ -215,6 +215,12 @@ if (kind == 0) {
   float a = textureGrad(skinTex, vec3(sp / 0.55, 0.0), gx / 0.55, gy / 0.55).b, b = SKIN(sp.yx / 1.9, 0.0, 1.0 / 1.9).b;
   diffuseColor.rgb *= (0.88 + 0.22 * blot) * (0.45 + 0.75 * a + 0.35 * b);
   tpV = a * 0.010 + b * 0.006; gloss = 0.94;
+} else if (kind == 18) { /* 鋪滿碎石塊的地面：每一塊深淺不同，石縫是暗的；遠看合成一片灰 */
+  vec2 q = sp / 0.058, id = floor(q), f = fract(q), lean = vec2(0.0); float d1 = 9.0, d2 = 9.0, tone = 0.0;
+  for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 g = vec2(float(i), float(j)); float a = cellHash(id + g), b = cellHash(id + g + 17.3); vec2 r = g + 0.05 + 0.9 * vec2(a, b) - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; tone = fract(a * 7.0 + b); lean = r * (vec2(b, a) * 2.0 - 1.0); } else if (d < d2) d2 = d; }
+  float top = smoothstep(-0.05, 0.22, sqrt(d2) - sqrt(d1)), seen = 1.0 - smoothstep(0.006, 0.026, foot), grit = SKIN(sp / 0.9, 0.0, 1.0 / 0.9).b, heap = SKIN(sp.yx / 3.7, 0.0, 1.0 / 3.7).b;
+  diffuseColor.rgb *= (0.62 + 0.30 * blot + 0.42 * heap) * mix(0.42 + 0.72 * grit, (0.45 + 0.55 * top) * (0.52 + 0.70 * tone + 1.1 * (lean.x + lean.y)), seen);
+  tpV = (top * 0.010 + (lean.x + lean.y) * 0.022) * seen + heap * 0.012; gloss = 0.93;
 } else if (kind == 15) {
   diffuseColor.rgb *= 0.9 + 0.2 * spot; gloss = 0.7;
 } else { /* 上漆的木作：窗框、門框 */
@@ -230,8 +236,8 @@ if (kind > 0) {
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.60, 0.59, 0.47), damp * 0.62);
   float drip = texture2D(tpTex, vec2(sp.x * 2.7 + 0.31, sp.y * 0.085)).g;
   diffuseColor.rgb *= 1.0 - wall * (0.20 * smoothstep(0.62, 0.80, streak) + 0.10 * smoothstep(0.66, 0.82, drip));
-  if (vTone.w > 0.5) { /* 屋簷下的陰影與積塵，雨水從簷口沖出一道道深淺 */
-    float below = vTone.w - high; float soot = wall * step(0.0, below) * exp(-below * 1.7);
+  if (vTone.w > 0.5) { /* 屋簷下的陰影與積塵，雨水從簷口沖出一道道深淺。遠看時細邊的高度會被推算到很離譜，below 要先設下限，不然 exp 會溢位變成白點 */
+    float below = vTone.w - high; float soot = wall * step(0.0, below) * exp(-max(below, 0.0) * 1.7);
     diffuseColor.rgb *= 1.0 - soot * (0.30 + 0.35 * smoothstep(0.58, 0.76, drip));
   }
   /* 線腳、窗台朝上的面積了灰塵和青苔 */
@@ -240,6 +246,10 @@ if (kind > 0) {
   float flat_ = smoothstep(0.35, 0.9, vTpN.y) * rainWet;
   diffuseColor.rgb *= 1.0 - 0.36 * max(flat_, rainWet * wall * 0.45);
   gloss = mix(gloss, 0.16 + 0.28 * clamp(0.5 - 0.6 * spot, 0.0, 1.0), flat_ * 0.85);
+  if (flat_ > 0.05 && (kind == 16 || kind == 7 || kind == 8 || kind == 11)) {
+    float hollow = 0.75 * blot + 0.35 * spot; pool = smoothstep(0.34, 0.52, hollow + 0.55 * flat_) * smoothstep(0.92, 0.99, vTpN.y); still = pool;
+    gloss = mix(gloss, 0.03, pool); tpV *= 1.0 - pool; diffuseColor.rgb *= 1.0 - 0.42 * pool; pool = max(pool, 0.45 * flat_);
+  }
 }
 `;
 
@@ -249,7 +259,7 @@ const HOUSE_TONES = toneList('WALL_TONE', [0xdccfb4, 0xd9b98a, 0xcfa58c, 0xbfc5b
   + toneList('BOARD_TONE', [0xb98a3c, 0xd2ccbc, 0x6d7f74, 0x9c342b]) + toneList('PAINT_TONE', [0x2f4f3f, 0x7a2e22, 0x31506e, 0x6b4f3a, 0x55662f, 0x4a3a58, 0x8a5a24, 0x2f5a5e]);
 vcMat.onBeforeCompile = sh => {
   sh.uniforms.tpTex = { value: OBJ_TEX }; sh.uniforms.tpS = { value: 0.5 };
-  sh.uniforms.skinTex = { value: SKIN_TEX }; sh.uniforms.rainWet = wetSteel;
+  sh.uniforms.skinTex = { value: SKIN_TEX }; sh.uniforms.rainWet = wetSteel; sh.uniforms.mirror = MIRROR; sh.uniforms.mirrorSun = MIRROR_SUN;
   sh.vertexShader = 'attribute vec4 surf;attribute float house;attribute vec2 lot;varying vec4 vTone;varying vec4 vSurf;varying vec3 vTpP;varying vec3 vTpN;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
     vSurf = surf; vTone = vec4(0.0);
     vec2 lotAt = lot;
@@ -264,13 +274,17 @@ vcMat.onBeforeCompile = sh => {
     vTpP = (modelMatrix * tpW).xyz; vTpN = normalize(mat3(modelMatrix) * tpN);`);
   sh.fragmentShader = `uniform sampler2D tpTex; uniform float tpS, rainWet; uniform highp sampler2DArray skinTex;
     varying vec4 vTone; varying vec4 vSurf; varying vec3 vTpP; varying vec3 vTpN;
-    ${HOUSE_TONES}
+    ${HOUSE_TONES}${MIRROR_GLSL}
     float cellHash(vec2 c) { vec3 p = fract(vec3(c.xyx) * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
     #define SKIN(uv, layer, k) textureGrad(skinTex, vec3(uv, layer), gx * (k), gy * (k))
   ` + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + SKIN_HQ)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gloss;')
     .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = steel;')
-    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + bumpCode(1));
+    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + bumpCode(1))
+    .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
+    #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+    if (pool > 0.02) { vec4 around = seenAround(inverseTransformDirection(reflect(-geometry.viewDir, normalize(vNormal + still * 0.045 * (vec3(texture2D(tpTex, sp * 0.9).g, 0.64, texture2D(tpTex, sp.yx * 1.1 + 0.3).g) - 0.64))), viewMatrix), mix(1.0, 0.34, still)); radiance = mix(radiance, around.rgb, around.a * min(pool * 1.6, 1.0)); }
+    #endif`);
 };
 vcMat.customProgramCacheKey = () => 'skin';
 vcMat.needsUpdate = true;
@@ -280,14 +294,15 @@ const glassDay = { value: 0.3 };
 {
   const m = new THREE.MeshPhysicalMaterial({ color: 0xffffff, emissive: 0xffb865, emissiveIntensity: 0, roughness: 0.07, metalness: 0, reflectivity: 1, envMapIntensity: 1.35 });
   m.userData.keep = true;
+  m.polygonOffset = true; m.polygonOffsetFactor = 0; m.polygonOffsetUnits = -4; /* 遠處深度不夠精細時，固定讓玻璃在牆面前面，不會一閃一閃 */
   m.onBeforeCompile = sh => {
     sh.uniforms.glassDay = glassDay;
-    sh.vertexShader = 'attribute vec4 surf;attribute vec2 lot;varying vec4 vSurf;varying float vHouseAt;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
-      vSurf = surf; vHouseAt = floor(fract(dot(lot, vec2(0.137, 0.271))) * 97.0);
+    sh.vertexShader = 'attribute vec4 surf;attribute vec2 lot;varying vec4 vSurf;varying float vHouseAt;varying float vPlain;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
+      vSurf = surf; vPlain = abs(lot.x) + abs(lot.y) > 0.0 ? 1.0 : 0.0; /* 遠景的簡單模型沒有窗櫺 */ vHouseAt = floor(fract(dot(lot, vec2(0.137, 0.271))) * 97.0);
       #ifdef USE_INSTANCING
         vHouseAt = floor(fract(dot(instanceMatrix[3].xz, vec2(0.137, 0.271))) * 97.0);
       #endif`);
-    sh.fragmentShader = `uniform float glassDay; varying vec4 vSurf; varying float vHouseAt;
+    sh.fragmentShader = `uniform float glassDay; varying vec4 vSurf; varying float vHouseAt; varying float vPlain;
       float roomHash(float a) { return fract(sin(a * 12.9898 + 4.1) * 43758.5453); }
     ` + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       float vHouse = floor(vHouseAt + 0.5); /* 內插後會差一點點，不取整數的話亂數會變成雜訊 */
@@ -301,7 +316,7 @@ const glassDay = { value: 0.3 };
         vec3 c1 = cross(ay, N), c2 = cross(N, ax); float det = dot(ax, c1); det = abs(det) < 1e-9 ? 1e-9 : det;
         vec3 d = vec3(dot(-V, c1 * wx.x + c2 * wy.x) / det, dot(-V, c1 * wx.y + c2 * wy.y) / det, max(dot(V, N), 0.02));
         float side = hw + 0.6 + 0.7 * luck1, top = hh + 0.45, low = -hh - 0.85, deep = 2.3 + 1.6 * luck2;
-        float tx = ((d.x > 0.0 ? side : -side) - w.x) / (abs(d.x) < 1e-4 ? 1e-4 : d.x), ty = ((d.y > 0.0 ? top : low) - w.y) / (abs(d.y) < 1e-4 ? 1e-4 : d.y), tz = deep / d.z;
+        float tx = ((d.x > 0.0 ? side : -side) - w.x) / (d.x > 0.0 ? max(d.x, 1e-4) : min(d.x, -1e-4)), ty = ((d.y > 0.0 ? top : low) - w.y) / (d.y > 0.0 ? max(d.y, 1e-4) : min(d.y, -1e-4)), tz = deep / d.z; /* 視線剛好水平時也要保留方向，否則會算到窗外去，亮成一條白線 */
         float t = min(tz, min(tx, ty)); vec3 p = vec3(w, 0.0) + d * t;
         vec3 paper = mix(mix(vec3(0.50, 0.37, 0.24), vec3(0.27, 0.35, 0.33), step(0.5, luck3)), vec3(0.52, 0.47, 0.38), step(0.75, luck1));
         vec3 room = paper * (0.93 + 0.07 * sin(p.x * 28.0));
@@ -317,15 +332,22 @@ const glassDay = { value: 0.3 };
         float open = luck2 > 0.86 ? 0.03 : 0.50 + 0.34 * luck1 - 0.14 * smoothstep(-hh, hh, w.y);
         float drape = smoothstep(open - 0.02 - px / hw, open + 0.02 + px / hw, abs(w.x) / hw);
         drape = max(drape, smoothstep(hh * 0.80, hh * 0.82 + px, w.y));
+        float office = step(899.5, no); drape *= 1.0 - office; /* 編號 900 以上是車站：沒有窗簾，燈都亮著 */
         vec3 cloth = mix(mix(vec3(0.62, 0.56, 0.45), vec3(0.42, 0.13, 0.085), step(0.62, luck3)), vec3(0.18, 0.24, 0.29), step(0.84, luck3)) * (0.55 + 0.6 * fold);
-        float lace = step(luck1, 0.38) * step(w.y, -0.02) * 0.62;
-        float home = step(fract(luck1 * 7.3 + luck3), 0.66);
+        float lace = step(luck1, 0.38) * step(w.y, -0.02) * 0.62 * (1.0 - office);
+        float home = max(office, step(fract(luck1 * 7.3 + luck3), 0.66));
         dayGlow = mix(room * (0.62 * exp(-p.z * 0.75) + 0.035), cloth * 0.55, drape);
         dayGlow = mix(dayGlow, vec3(0.42, 0.41, 0.37), lace * (1.0 - drape));
         nightGlow = mix(room * lamp * 3.4, cloth * 0.75, drape);
         nightGlow = mix(nightGlow, vec3(0.52, 0.46, 0.36), lace * (1.0 - drape) * 0.7) * mix(0.016, 0.75 + 0.55 * luck2, home);
+        /* 遠處：一個像素蓋住的範圍越大，越往整片窗的平均色靠 */
+        float blur = smoothstep(0.05, 0.22, max(length(wx), length(wy))), shut = (luck2 > 0.86 ? 0.95 : 0.52 - 0.34 * luck1) * (1.0 - office);
+        vec3 clothFar = cloth / (0.55 + 0.6 * fold) * 0.85, laceFar = vec3(office < 0.5 && (lace > 0.0 || luck1 <= 0.38) ? 0.31 * (1.0 - shut) : 0.0);
+        dayGlow = mix(dayGlow, mix(mix(paper * 0.09, clothFar * 0.55, shut), vec3(0.42, 0.41, 0.37), laceFar), blur);
+        nightGlow = mix(nightGlow, mix(mix(paper * 1.05, clothFar * 0.75, shut), vec3(0.52, 0.46, 0.36), laceFar * 0.7) * mix(0.016, 0.75 + 0.55 * luck2, home), blur);
+        nightGlow *= 1.0 - 0.2 * vPlain; dayGlow *= (1.0 - 0.2 * vPlain) * (1.0 + 1.3 * office);
         if (hw < 0.001) { dayGlow = vec3(0.0); nightGlow = vec3(0.0); } /* 玻璃的側邊 */
-        else if (hw < 0.1) { dayGlow = vec3(0.20, 0.17, 0.11); nightGlow = vec3(1.5); } /* 門邊的小燈 */
+        else if (hw < 0.1) { dayGlow = vec3(0.20, 0.17, 0.11); nightGlow = vec3(1.5 * (1.0 - smoothstep(26.0, 46.0, vViewPosition.z))); } /* 門邊的小燈 */
       }
       diffuseColor.rgb = vec3(0.012);`)
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
@@ -424,9 +446,9 @@ function paved(x, z) { return onPaving(x, z, 0); }
 /* 站房四周再多留 m 公尺，樹和大石頭不要貼著牆長 */
 function onPaving(x, z, m) {
   for (let k = 0; k < stations.length; k++) {
-    const q = Math.abs(((NT_i / Ns * L - stations[k].sc) % L + 1.5 * L) % L - L / 2);
+    const t = stations[k], u = ((NT_i / Ns * L - t.sc) % L + 1.5 * L) % L - L / 2, q = Math.abs(u), e = u < 0 ? 0 : 1, half = t.half ? t.half[e] : 9.4, plat = t.plat ? t.plat[e] : 41;
     if (k === 0 && q < 193 && NT_d > 23.2 && NT_d < 41.7) return true;
-    if (q < 9.5 + m ? NT_d < 22 + m * 1.6 : q < 42.5 && NT_d < 7.6) { const i = NT_i * 3; if ((x - TP[i]) * -TT[i + 2] + (z - TP[i + 2]) * TT[i] > 0) return true; }
+    if ((q < half + 0.6 + m ? NT_d < (q < 10 ? 23 : 19.8) + m * 1.6 : q < plat + 3.2 && NT_d < 7.6) && trackSide(x, z) > 0 || onSquare(t, x, z, clamp(m, 0.4, 1.5))) return true;
   }
   return false;
 }

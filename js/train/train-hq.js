@@ -58,7 +58,7 @@ function axleBox(k, x, y, z) {
   for (const d of [-0.2, 0.2]) k.M(RB(0.1, 0.42, 0.06, 0.01), 0x2a2a2e, x, y + 0.06, z + d);
 }
 
-const cabNeedles=[];
+let cabNeedles=[];
 function cabInstrument(loco,k,x,y,r,label,unit,maximum){
   const z=-2.3;
   k.M(latheZ([[r*0.88,-0.03],[r*0.95,-0.045],[r*1.1,-0.03],[r*1.12,0.04],[0,0.05]],48),K.gold,x,y,z);
@@ -85,7 +85,7 @@ function cabInstrument(loco,k,x,y,r,label,unit,maximum){
   }
   ctx.fillText(label,0,102);
   ctx.font='bold 30px Georgia';ctx.fillText(unit,0,149);
-  const dial=new THREE.Mesh(new THREE.CircleGeometry(r*0.91,48),TM({map:new THREE.CanvasTexture(face),roughness:0.64}));
+  const dial=new THREE.Mesh(new THREE.CircleGeometry(r*0.91,48),shadeInTunnel(TM({map:new THREE.CanvasTexture(face),roughness:0.64}),0.12));
   dial.rotation.y=Math.PI;dial.position.set(x,y,z-0.024);loco.add(dial);
   const pointer=new THREE.Mesh(Bx(0.008,r*0.88,0.004).translate(0,r*0.28,0),TM({color:0x97251b}));
   pointer.position.set(x,y,z-0.031);loco.add(pointer);cabNeedles.push(pointer);

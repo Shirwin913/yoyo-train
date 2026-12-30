@@ -10,10 +10,15 @@ let orbitYaw=0.77,orbitPitch=0.105,orbitDist=15,fpYaw=0,fpPitch=-0.04;
 const keys={};let upHeld=false,downHeld=false,brakeHeld=false;
 let chuffPhase=0,lastJoint=[],birdT=5,started=false,driverAng=0,bellT=0;
 const SA=mkS(),SB=mkS(),SH=mkS();const _v=new THREE.Vector3(),_v2=new THREE.Vector3();
-const cine={pos:new THREE.Vector3(),s:-1e9,fov:50};
-const camPos=new THREE.Vector3(),camLook=new THREE.Vector3();let camInit=false,camHd=0,camLift=0;
+const cine={pos:new THREE.Vector3(),s:-1e9,fov:50,mode:''};
+const camLook=new THREE.Vector3();let camInit=false,camHd=0,camLift=0;
+/* 右鍵平移：注視點離火車（或取景點）多遠，方向跟著列車轉。panBack 是正在滑回原位 */
+const camPan=new THREE.Vector3();let panBack=false;
+function clearPan(){camPan.set(0,0,0);panBack=false;}
+/* 把平移量加到注視點 v 上，h 是列車朝向；往下最多到地面 */
+function panned(v,h){if(!camPan.lengthSq())return v;const y=v.y,c=Math.cos(h),s=Math.sin(h);v.x+=camPan.x*c+camPan.z*s;v.z+=camPan.z*c-camPan.x*s;v.y=Math.max(y+camPan.y,Math.min(y,groundY(v.x,v.z)+0.6));return v;}
 function resetTrain(){const st=stations[0];sHead=st.stopS;speed=0;throttle=0;dwell=6;curStop=st;lastServed=null;stations.forEach(s=>s.announced=false);
-  lastJoint=axleOffsets.map(o=>Math.floor((sHead-o)/18));cine.s=-1e9;camInit=false;placeTrain();}
+  lastJoint=axleOffsets.map(o=>Math.floor((sHead-o)/18));cine.s=-1e9;camInit=false;clearPan();placeTrain();}
 function placeTrain(){let s=sHead;
   for(const v of vehicles){sampleTrack(s-v.inset,SA);sampleTrack(s-v.len+v.inset,SB);
     v.g.position.addVectors(SA.p,SB.p).multiplyScalar(0.5);v.g.position.y+=0.22;_v.copy(SA.p);_v.y+=0.22;v.g.lookAt(_v);v.g.updateMatrixWorld(true);s-=v.len+v.gap;}placeCouplings();

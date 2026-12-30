@@ -114,11 +114,12 @@ const rivet = () => new THREE.SphereGeometry(0.026, 6, 3, 0, Math.PI * 2, 0, Mat
 function textPlane(text, w, h, fg, bg, font) {
   const c = document.createElement('canvas'); c.width = 512; c.height = Math.max(32, Math.round(512 * h / w));
   const g = c.getContext('2d'); if (bg) { g.fillStyle = bg; g.fillRect(0, 0, c.width, c.height); }
-  g.fillStyle = fg; g.textAlign = 'center'; g.textBaseline = 'middle';
+  g.fillStyle = fg; if (!bg) { g.globalAlpha = 0.012; g.fillRect(0, 0, c.width, c.height); g.globalAlpha = 1; } /* 透明處也帶字色，縮小時邊緣才不會發黑 */
+  g.textAlign = 'center'; g.textBaseline = 'middle';
   g.font = 'bold ' + Math.round(c.height * (font || 0.72)) + 'px Georgia,"PingFang TC","Microsoft JhengHei",serif';
   g.fillText(text, c.width / 2, c.height * 0.54, c.width * 0.94);
   const t = new THREE.CanvasTexture(c); t.anisotropy = 8;
-  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), keep(TM({ map: t, transparent: !bg, alphaTest: bg ? 0 : 0.35, roughness: 0.4, metalness: 0.3 })));
+  const m = new THREE.Mesh(new THREE.PlaneGeometry(w, h), shadeInTunnel(keep(TM({ map: t, transparent: !bg, alphaTest: bg ? 0 : 0.05, roughness: 0.4, metalness: 0.3 })), 0.12));
   m.receiveShadow = true; return m;
 }
 

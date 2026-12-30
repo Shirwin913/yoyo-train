@@ -18,8 +18,12 @@ let FINE = true;
   THREE.ShaderLib.sprite.fragmentShader = THREE.ShaderLib.sprite.fragmentShader
     .replace('#include <map_fragment>', '#include <map_fragment>' + TO_LINEAR);
 
-  /* 大氣透視：越遠越融入天色，朝太陽的方向會更亮 */
+  /* 極細的面可能沒有法線，正規化後會變成無效數值，在畫面上閃出白點：一律加上極小的朝上分量（用 if 判斷會慢 7%） */
+  chunk.beginnormal_vertex += '\nobjectNormal.y += 1e-6;\n';
+
+  /* 大氣透視：越遠越融入天色，朝太陽的方向會更亮。所有材質都經過這裡，順便擋掉無效的顏色，泛光才不會把它放大 */
   chunk.fog_fragment = `
+gl_FragColor.rgb = min(max(gl_FragColor.rgb, 0.0), 6e4);
 #ifdef USE_FOG
   float fogD = max(fogDepth - fogNear * 0.35, 0.0) / fogFar;
   float fogDensity=1.5;
@@ -44,12 +48,24 @@ let FINE = true;
   // 日光的深度範圍近千公尺，原來的偏移會讓樹根與碎石的陰影離開地面。
   sun.shadow.normalBias = 0.055; sun.shadow.bias = -0.000115;
 
+  const shadowPart = { minFilter: THREE.NearestFilter, magFilter: THREE.NearestFilter, format: THREE.RGBAFormat };
+  const sunDepth = new THREE.DepthTexture(4096, 4096, THREE.UnsignedIntType, undefined, undefined, undefined, THREE.LinearFilter, THREE.LinearFilter);
+  sunDepth.clone = () => sunDepth; /* 所有材質共用同一張，不要各複製一份 */
+  sunDepth.needsUpdate = true; renderer.initTexture(sunDepth);
+  {
+    const gl = renderer.getContext(); renderer.state.bindTexture(gl.TEXTURE_2D, renderer.properties.get(sunDepth).__webglTexture);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_MODE, gl.COMPARE_REF_TO_TEXTURE); gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_COMPARE_FUNC, gl.LEQUAL); renderer.state.unbindTexture();
+  }
+  sun.shadow.map = new THREE.WebGLRenderTarget(4096, 4096, { ...shadowPart, depthTexture: sunDepth });
+  for (const kind of ['standard', 'physical']) THREE.ShaderLib[kind].uniforms.sunDepth = { value: sunDepth };
+
   // 正交日光陰影。先估遮擋物距離，再依距離擴大取樣圓盤，保留接觸處的銳利邊緣。
   // 只替換本場景 4096 紋素的平行光，其餘光源仍走 Three.js 原本的濾波。
   const shadowHeader=chunk.shadowmap_pars_fragment.match(/float\s+getShadow\s*\([^)]*\)\s*\{/);
   if(shadowHeader)chunk.shadowmap_pars_fragment=chunk.shadowmap_pars_fragment.replace(
     shadowHeader[0],shadowHeader[0].replace('getShadow','fixedShadow'))+`
 #ifdef USE_SHADOWMAP
+  uniform highp sampler2DShadow sunDepth;
   ${shadowHeader[0]}
     vec3 loc=shadowCoord.xyz/shadowCoord.w;
     float edge=max(abs(loc.x-0.5),abs(loc.y-0.5));
@@ -62,22 +78,21 @@ let FINE = true;
       float gap=0.0, blockers=0.0;
       vec2 axis=vec2(1.,0.);
       for(int j=0;j<5;j++){
-        float d=unpackRGBAToDepth(textureLod(shadowMap,loc.xy+axis*px*float(j)*0.6,0.));
+        float d=unpackRGBAToDepth(textureLod(shadowMap,loc.xy+axis*px*(0.4+float(j)*0.8),0.));
         gap+=min(0.044,max(0.,refZ-d));blockers+=step(d,refZ);
         axis=mat2(-0.73737,0.67549,-0.67549,-0.73737)*axis;
       }
-      float radius=clamp(1.15+gap/max(blockers,1.)*185.,1.15,5.8);
-      // 遠離樹冠的開闊處不必再濾波。
-      if(blockers>0.){
-        float sum=0.;
+      float radius=blockers>0.?clamp(1.25+gap/blockers*185.,1.25,5.8):2.6;
+      {
+        float sum=0.,n=12.;
         vec2 dir=vec2(0.86,0.51);
-        for(int i=0;i<13;i++){
-          vec2 offset=dir*sqrt((float(i)+0.5)/13.)*radius;
-          float depth=unpackRGBAToDepth(textureLod(shadowMap,loc.xy+offset*px,0.));
-          sum+=smoothstep(-0.000065,0.000065,depth-refZ);
+        for(int i=0;i<12;i++){
+          sum+=textureLod(sunDepth,vec3(loc.xy+dir*sqrt((11.5-float(i))/12.)*radius*px,refZ),0.);
           dir=mat2(-0.73737,0.67549,-0.67549,-0.73737)*dir;
+          // 從外圈往內取；最外四點都亮（或都暗）就不在影子邊緣，不必取滿。
+          if(i==3&&((blockers<0.5&&sum>3.999)||(blockers>4.5&&sum<0.001))){n=4.;break;}
         }
-        visibility=mix(sum/13.,1.,smoothstep(0.44,0.5,edge));
+        visibility=mix(sum/n,1.,smoothstep(0.44,0.5,edge));
       }
     }
     return visibility;
@@ -207,7 +222,7 @@ function foliage(mat, fade) {
     reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.12,1.06,0.62)
       *directionalLights[0].color*translucency*RECIPROCAL_PI;
     reflectedLight.directSpecular*=0.45;
-    reflectedLight.indirectDiffuse*=mix(1.02,1.38,clearSky); /* 光在枝葉之間來回反射，樹冠內側不會全黑 */
+    reflectedLight.directDiffuse+=diffuseColor.rgb*vec3(1.05,1.08,0.70)*directionalLights[0].color*RECIPROCAL_PI*0.13*smoothstep(-0.9,0.5,facing);reflectedLight.indirectDiffuse*=mix(1.30,1.50,clearSky); /* 光在枝葉之間來回反射，樹冠內側不會全黑 */
   }
 #endif`);
   };

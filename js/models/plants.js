@@ -6,20 +6,20 @@ const TREE_PROTO={},TREE_LEAF={};
 // 葉片朝枝條外側展開，較暗的葉背與較亮的主脈分開畫。
 function broadleafTexture(){
   const c=document.createElement('canvas'),r=mulberry32(310);
-  c.width=c.height=1024;
+  c.width=c.height=2048;
   const g=c.getContext('2d');
-  g.translate(512,512);
-  for(let i=0;i<46;i++){
-    const from=i<10?0:90+170*r(),face=i*2.4+r()*0.4;
+  g.translate(1024,1024);
+  for(let i=0;i<88;i++){
+    const from=i<14?0:140+520*r(),face=i*2.4+r()*0.5;
     g.save();g.rotate(face);g.translate(from,0);g.rotate((r()-0.5)*1.5);
-    const span=Math.min(120+170*r(),470-from);
-    g.lineWidth=4;g.strokeStyle='#a38668';
+    const span=Math.min(230+300*r(),(860+130*Math.sin(face*3))-from);
+    g.lineWidth=5;g.strokeStyle='#a38668';
     g.beginPath();g.moveTo(0,0);g.quadraticCurveTo(0.44*span,19,span,0);g.stroke();
-    for(let j=0;j<13;j++){
-      const u=(j+1)/13,side=(j%2)*2-1;
+    for(let j=0;j<16;j++){
+      const u=(j+1)/16,side=(j%2)*2-1;
       g.save();g.translate(u*span,38*u*(1-u));
       g.rotate(side*(0.45+0.83*r()));
-      const l=31+r()*34,w=l*(0.21+0.14*r()),v=Math.round(125+70*u+60*r());
+      const l=(62+r()*50)*(1-0.25*u),w=l*(0.23+0.12*r()),v=Math.round(112+76*u+66*r());
       const tint=g.createLinearGradient(0,-w,0,w);
       for(const [t,s] of [[0,0.76],[0.49,1.06],[0.5,0.82],[1,1.03]]){
         tint.addColorStop(t,'rgb('+[v*s,v*s*1.02,v*s*0.88].map(Math.round).join(',')+')');
@@ -27,7 +27,7 @@ function broadleafTexture(){
       g.fillStyle=tint;g.beginPath();g.moveTo(0,0);
       g.bezierCurveTo(l*0.2,-w*1.55,l*0.63,-w,l,0);
       g.bezierCurveTo(l*0.67,w*0.8,l*0.28,w*1.54,0,0);g.fill();
-      g.strokeStyle='rgba(248,242,190,0.55)';g.lineWidth=1.3;
+      g.strokeStyle='rgba(248,242,190,0.55)';g.lineWidth=1.8;
       g.beginPath();g.moveTo(0,0);g.lineTo(l*0.92,0);
       for(let k=1;k<=4;k++)for(const sign of [-1,1]){
         const x=k*0.155*l;
@@ -42,30 +42,32 @@ function broadleafTexture(){
 const LEAF_TEX=broadleafTexture();
 const leafMat=keep(new STD({map:LEAF_TEX,alphaTest:0.45,side:THREE.DoubleSide,vertexColors:true,roughness:0.9,envMapIntensity:0.2}));
 const leafDepth=new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,map:LEAF_TEX,alphaTest:0.45,side:THREE.DoubleSide});
-function leafCards(lobes,col,seed){let s=seed;const r=()=>{s=(s*16807)%2147483647;return s/2147483647;};const P=[],N=[],U=[],Cc=[];const cc=new THREE.Color();const q=new THREE.Quaternion(),eu=new THREE.Euler(),v3=new THREE.Vector3();
-  for(const [cx,cy,cz,Rr,n0] of lobes){const n=Math.round(n0*2.1);for(let k=0;k<n;k++){const u=r()*6.28,v=Math.acos(2*r()-1),rr=Math.cbrt(r())*Rr*0.86;const px=cx+Math.sin(v)*Math.cos(u)*rr,py=cy+Math.cos(v)*rr*0.8,pz=cz+Math.sin(v)*Math.sin(u)*rr;
-    const nx=px-cx,ny=(py-cy)+Rr*0.3,nz=pz-cz;const nl=Math.hypot(nx,ny,nz)||1;eu.set(r()*6.28,r()*6.28,r()*6.28);q.setFromEuler(eu);const sz=Rr*(0.66+r()*0.42);
-    const cs=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>v3.set(a*sz*0.5,b*sz*0.5,0).applyQuaternion(q).toArray());cc.set(col[Math.floor(r()*col.length)]);const j=0.85+r()*0.3;
-    cs.push([0,0.16*sz,0]);
-    for(const id of ([0,1,4,1,2,4,2,3,4,3,0,4])){
-      const cv=cs[id],curve=0.98/sz;
-      P.push(px+cv[0],py+cv[1],pz+cv[2]);
-      N.push(nx/nl+curve*cv[0],ny/nl+curve*cv[1],nz/nl+curve*cv[2]);
-      U.push(id===4?0.5:(id===1||id===2)?1:0,id===4?0.5:id>=2?1:0);
-      const b=j*(0.87+0.18*(py+cv[1]-cy)/Rr+0.17*rr/Rr);
-      Cc.push(cc.r*b,cc.g*b,cc.b*b);
-    }
+/* 一叢叢的葉片。lobes 是 [x, y, z, 半徑, 片數]；crown 是整棵樹冠的中心與半徑，越靠裡面、越靠下面越暗 */
+function leafCards(lobes,col,seed,o){
+  o=Object.assign({lo:0.66,hi:1.08,droop:0},o||{});let s=seed;const r=()=>{s=(s*16807)%2147483647;return s/2147483647;},P=[],N=[],U=[],Cc=[],cc=new THREE.Color(),q=new THREE.Quaternion(),eu=new THREE.Euler(),v3=new THREE.Vector3();
+  for(const [cx,cy,cz,Rr,n] of lobes){const tone=0.90+0.20*r();for(let k=0;k<n;k++){
+    const u=r()*6.28,v=Math.acos(2*r()-1),rr=Math.cbrt(r())*Rr*0.92,px=cx+Math.sin(v)*Math.cos(u)*rr,py=cy+Math.cos(v)*rr*0.78-o.droop*r()*Rr,pz=cz+Math.sin(v)*Math.sin(u)*rr;
+    /* 法線：這一叢的方向混上整棵樹冠的方向，受光面才會連成一片 */
+    let nx=(px-cx)/Rr,ny=(py-cy)/Rr+0.28,nz=(pz-cz)/Rr,deep=1;if(o.crown){const [ax,ay,az,R]=o.crown,dx=(px-ax)/R,dy=(py-ay)/R,dz=(pz-az)/R;nx=nx*0.5+dx*0.45+(r()-0.5)*0.7;ny=ny*0.5+dy*0.45+0.34+(r()-0.5)*0.5;nz=nz*0.5+dz*0.45+(r()-0.5)*0.7;deep=0.80+0.30*smooth(0.30,1.0,Math.hypot(dx,dy,dz))+0.08*dy;}
+    const nl=Math.hypot(nx,ny,nz)||1;eu.set(r()*6.28,r()*6.28,r()*6.28);q.setFromEuler(eu);if(o.droop){eu.set((r()-0.5)*0.7,r()*6.28,(r()-0.5)*0.7);q.setFromEuler(eu);}
+    const sz=Rr*(o.lo+r()*(o.hi-o.lo)),cs=[[-1,-1],[1,-1],[1,1],[-1,1]].map(([a,b])=>v3.set(a*sz*0.5,b*sz*0.5,0).applyQuaternion(q).toArray());cc.set(col[Math.floor(r()*col.length)]);const j=(0.88+r()*0.24)*tone*deep;v3.set(0,0,0.17*sz).applyQuaternion(q);for(const i of [1,3])cs[i]=cs[i].map((c,k)=>c+v3.getComponent(k)); /* 沿對角線微微折起 */
+    for(const id of [0,1,2,0,2,3]){const cv=cs[id],curve=0.75/sz;P.push(px+cv[0],py+cv[1],pz+cv[2]);N.push(nx/nl+curve*cv[0],ny/nl+curve*cv[1],nz/nl+curve*cv[2]);U.push(id===1||id===2?1:0,id>=2?1:0);const b=j*(0.90+0.16*(py+cv[1]-cy)/Rr);Cc.push(cc.r*b,cc.g*b,cc.b*b);}
   }}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(N,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(U,2));g.setAttribute('color',new THREE.Float32BufferAttribute(Cc,3));g.computeBoundingSphere();g.userData.keep=true;return g;}
+/* 樹冠：沿著六根主枝往外長，外緣一叢叢凸出來，叢與叢之間看得到空隙 */
+function crownLobes(seed){const r=mulberry32(seed),out=[[0.02,2.95,0,0.44,9],[-0.12,2.55,0.05,0.50,8]];
+  for(let i=0;i<6;i++){const a=i*2.4,y=1.62+0.15*i,R=0.60+0.10*Math.sin(i*2.1);out.push([Math.cos(a)*R,y,Math.sin(a)*R,0.42+0.06*r(),9]);}
+  for(let i=0;i<9;i++){const a=i*2.4+0.7,k=i/8,y=1.42+1.35*k,R=(1.02-0.55*k*k)*(0.88+0.2*r());out.push([Math.cos(a)*R,y+0.12*(r()-0.5),Math.sin(a)*R,0.33+0.09*r(),7]);}
+  return out;}
+function birchLobes(seed){const r=mulberry32(seed),out=[[-0.17,3.18,0,0.24,5]];for(let i=0;i<13;i++){const a=i*2.4,k=i/12,y=1.36+1.72*k,R=(0.60-0.44*k)*(0.75+0.4*r());out.push([Math.cos(a)*R-0.12*k,y,Math.sin(a)*R,0.25+0.07*r(),6]);}return out;}
 {let rs=5;const rr=()=>{rs=(rs*16807)%2147483647;return rs/2147483647;};
  let l=[],A=grp(l,0,0,0,0);A(Cy(0.08,0.15,1.8,6),0x4a3626,0,0.9,0);const pc=[0x1d3522,0x213b26,0x25422a,0x29482e,0x2d4f32,0x315636];for(let k=0;k<6;k++)A(Co(1.0-k*0.15,1.15,9),pc[k],(rr()-0.5)*0.06,1.25+k*0.52,(rr()-0.5)*0.06,0,rr()*6,0);TREE_PROTO.pine=mergeGeos(l);
  const trunk=(w)=>{const l2=[],B=grp(l2,0,0,0,0);B(Cy(0.1,0.17,1.9,7),w,0,0.95,0);B(Cy(0.035,0.07,1.0,5),w,0.28,1.75,0.1,0,0,-0.75);B(Cy(0.035,0.07,1.0,5),w,-0.28,1.8,-0.1,0,0,0.75);B(Cy(0.03,0.06,0.9,5),w,0,1.85,0.3,0.75,0,0);return mergeGeos(l2);};
  TREE_PROTO.broad=trunk(0x4d3a2a);TREE_PROTO.autumn=trunk(0x4d3a2a);
- const LB=[[0,2.3,0,0.95,15],[0.5,2.0,0.25,0.7,10],[-0.5,2.05,-0.3,0.68,10],[0.1,2.85,-0.1,0.6,8]];
- TREE_LEAF.broad=leafCards(LB,[0x3f5f26,0x4a6b2c,0x36521f,0x56783a],11);TREE_LEAF.autumn=leafCards(LB,[0xb85a1e,0xc9772a,0x9a3a1a,0xd49a3a],13);
+ TREE_LEAF.broad=leafCards(crownLobes(3),[0x4a6a2c,0x557634,0x415f26,0x638441],11,{lo:1.0,hi:1.5,crown:[0,2.15,0,1.25]});TREE_LEAF.autumn=leafCards(crownLobes(8),[0xb0602a,0xbd7a33,0x964222,0xc6943f],13,{lo:1.0,hi:1.5,crown:[0,2.15,0,1.25]});
  l=[];A=grp(l,0,0,0,0);A(Cy(0.06,0.09,2.6,6),0xe4e2da,0,1.3,0);for(const y of [0.5,0.9,1.4,1.8,2.2])A(Bx(0.12,0.04,0.12),0x2a2a2a,0,y,0,0,y*3,0);A(Cy(0.025,0.045,0.8,5),0xd8d6ce,0.2,2.1,0.05,0,0,-0.7);TREE_PROTO.birch=mergeGeos(l);
- TREE_LEAF.birch=leafCards([[0,2.55,0,0.62,11],[0.3,2.15,0.15,0.48,7],[-0.25,2.95,-0.1,0.42,6]],[0x6f8f3a,0x7d9c44,0x5f7f30],17);
- TREE_PROTO.bush=null;TREE_LEAF.bush=leafCards([[0,0.35,0,0.6,9],[0.45,0.3,0.15,0.45,6],[-0.4,0.28,-0.2,0.4,6]],[0x3d5a26,0x47662c,0x334d20],19);
+ TREE_LEAF.birch=leafCards(birchLobes(5),[0x78963f,0x86a34b,0x688736],17,{lo:1.05,hi:1.6,droop:0.8,crown:[-0.05,2.2,0,1.0]});
+ TREE_PROTO.bush=null;TREE_LEAF.bush=leafCards([[0,0.35,0,0.6,19],[0.45,0.3,0.15,0.45,13],[-0.4,0.28,-0.2,0.4,13]],[0x3d5a26,0x47662c,0x334d20],19);
 }
 const SHROOM_PROTO=(()=>{const l=[],A=grp(l,0,0,0,0);A(Cy(0.12,0.16,0.5,8),0xf5efe0,0,0.25,0);A(Sp(0.38,10,6,true).scale(1,0.75,1),0xd93a2b,0,0.48,0);for(let k=0;k<5;k++){const a=k*1.3;A(Ic(0.05),0xffffff,Math.cos(a)*0.22,0.7,Math.sin(a)*0.22);}A(Cy(0.08,0.1,0.3,8),0xf5efe0,0.4,0.15,0.2);A(Sp(0.22,10,6,true).scale(1,0.7,1),0xe8a33d,0.4,0.29,0.2);const g=mergeGeos(l);g.userData.keep=true;return g;})();
 {let l=[],A=grp(l,0,0,0,0);A(Cy(0.08,0.12,1.2,5),0x5a3e2a,0,0.6,0);const sc=[0x16291c,0x1a2f20,0x1e3524,0x223b28,0x26422c,0x2a4830,0x2e4e34,0x325438];for(let k=0;k<8;k++)A(Co(0.82-k*0.09,0.95,9),sc[k],0,1.2+k*0.5,0,0,k*0.7,0);TREE_PROTO.spruce=mergeGeos(l);

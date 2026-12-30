@@ -1,32 +1,29 @@
 /* 車站、瀑布、城堡、教堂、棧橋 */
 'use strict';
 
-/* 雙面站牌：兩面的字都是正的 */
-function signGeo(w,h){const g=new THREE.BufferGeometry(),a=w/2,b=h/2,p=[],u=[];for(const s of [1,-1])for(const [x,y] of [[-1,-1],[1,-1],[1,1],[-1,-1],[1,1],[-1,1]]){p.push(s*0.012,y*b,-s*x*a);u.push((x+1)/2,(y+1)/2);}
-  g.setAttribute('position',new THREE.Float32BufferAttribute(p,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(u,2));g.computeVertexNormals();return g;}
 /* ================= stations ================= */
 function buildStation(st,rand,addHouse,slopeOk,steel){
-  const sc=st.sc,ic=idxOf(sc);const list=[],lamps=[],wins=[];
-  const pools=[],tone=mulberry32(Math.round(sc*3)^seed)();
-  platformHQ(st,list);terraceHQ(st,list);canopyHQ(st,list,lamps,pools,[0x6d3530,0x3d564d,0x46525e][Math.floor(tone*3)]);platformThings(st,list,lamps,wins);
+  const sc=st.sc,list=[];stationSize(st);
   /* people */
-  const np=3+Math.floor(rand()*5);for(let k=0;k<np;k++){const q=(rand()-0.5)*48,o=3.4+rand()*2.4;const f=frameAt(sc+q,o);const ry=f.hd+Math.PI/2+(rand()-0.5)*1.2;standFolk(f.x,f.y+1.07,f.z,ry,rand,{roof:Math.abs(q)<25});}
+  const np=3+Math.floor(rand()*5);for(let k=0;k<np;k++){const [E0,E1]=st.roof,q=(rand()-0.5)*(E0+E1-4)+(E1-E0)/2,o=3.4+rand()*2.4;const f=frameAt(sc+q,o);const ry=f.hd+Math.PI/2+(rand()-0.5)*1.2;standFolk(f.x,f.y+1.07,f.z,ry,rand,{roof:true});}
+  /* 站房前的平台比較寬，多一些等車的人 */
+  {const r=mulberry32(Math.round(sc*7)^seed^0x3a1),n=3+Math.round((st.half[0]+st.half[1])/8);for(let k=0;k<n;k++){const f=frameAt(sc+lerp(-st.half[0]+2,st.half[1]-2,r()),3.5+r()*5.6);standFolk(f.x,f.y+1.07,f.z,f.hd+Math.PI/2+(r()-0.5)*2.4,r);}}
   /* signal */
   {const f=frameAt(sc+46,-3.4);const F=skinOf(grp(list,f.x,f.y-0.3,f.z,f.hd),{},SK.iron);F(Cy(0.09,0.12,5.2,8),0x555a60,0,2.6,0);F(Bx(0.9,1.5,0.08),0x111111,0,5.0,0.06);F(Bx(0.5,1.15,0.35),0x222222,0,5.0,0.25);
     for(const y of [5.3,4.75])F(Cy(0.2,0.2,0.25,8,true,0,Math.PI),0x111111,0,y+0.12,-0.02,Math.PI/2);
     st.red=TM({color:0x550000,emissive:0xff2a1a,emissiveIntensity:0});st.green=TM({color:0x003300,emissive:0x2aff6a,emissiveIntensity:1});
     for(const [y,m] of [[5.3,st.red],[4.75,st.green]]){const s=new THREE.Mesh(Sp(0.15,8,6),m);s.position.set(f.x,f.y-0.3+y,f.z);s.rotation.y=f.hd;s.translateZ(-0.05);world.add(s);}}
   /* station building */
-  {const f=frameAt(sc,15);const y0=f.y+0.46;const F=grp(list,f.x,y0,f.z,f.hd);const W=grp(wins,f.x,y0,f.z,f.hd);baseNR(f.x,f.z);const nord=NORD>0.5&&BIO<0.3,west=BIO>0.4;const wall=nord?0xa8322d:west?0xc49a6c:[0xf0e2c8,0xe6d3c0,0xdde6e8,0xf3e7d3][Math.floor(rand()*4)],trim=nord?0xffffff:west?0x7a5a3c:0xfaf6ec,roof=nord?0x3a3f45:west?0x6e5236:[0x4a5a6a,0x8c3b3b,0x3d5a4a][Math.floor(rand()*3)];
+  {const f=frameAt(sc,15);baseNR(f.x,f.z);const nord=NORD>0.5&&BIO<0.3,west=BIO>0.4;const wall=nord||west?0:Math.floor(rand()*4),roof=nord||west?0:Math.floor(rand()*3);
     if(west){const g=frameAt(sc-40,-11);waterTower(list,g.x,terrainH(g.x,g.z),g.z);}
-    stationHouseHQ(st,f,y0,list,lamps,wins,{wall,trim,roof,timber:nord||west,town:st===stations[0]});
+    stationHQ(st,stationLook(nord,west,wall,roof));
+    {const r=mulberry32(Math.round(sc*11)^seed),c=Math.cos(f.hd),s=Math.sin(f.hd);for(let k=0;k<5;k++){const x=lerp(-3.2,1.4,r()),z=(r()-0.5)*4.6;standFolk(f.x+x*c+z*s,f.y+1.1,f.z-x*s+z*c,f.hd+r()*6.28,r,{roof:true});}} /* 大廳裡的旅客 */
     for(let k=0;k<3;k++){const x=f.x-f.sx*(5+rand()*3),z=f.z+(rand()-0.5)*3,ry=f.hd+rand()*6;standFolk(x,f.y+1.07,z,ry,rand,{roof:true});}}
-  meshOf(list,vcMat);meshOf(lamps,lampMat,null,false);meshOf(wins,windowMat,null,false);
-  lightPools(pools);
-  for(let q=-24;q<=24;q+=12){const f=frameAt(sc+q,4.6);const gl=new THREE.Sprite(glowMat);gl.position.set(f.x-f.sx*1.3,f.y+1.06+2.72,f.z-f.sz*1.3);gl.scale.set(4,4,1);world.add(gl);}
+  meshOf(list,vcMat);
   /* village */
-  for(let q=0;q<12;q++){const so=sc+(rand()-0.5)*220;const f=frameAt(so,(rand()<0.5?1:-1)*(24+rand()*55));nearest(f.x,f.z);const h=baseH(f.x,f.z);if(NT_d<16||h<waterY+2||RD<RW+8||TOWN>0.3||!slopeOk(f.x,f.z,6))continue;
-    addHouse(NORD>0.5&&BIO<0.3?12:Math.floor(rand()*6),f.x,f.z,f.hd+(rand()<0.5?Math.PI/2:-Math.PI/2)+(rand()-0.5)*0.4,0.85+rand()*0.35);}
+  for(let q=0;q<12;q++){const so=sc+(rand()-0.5)*220,off=(rand()<0.5?1:-1)*(24+rand()*55);if(off>0&&off<34&&Math.abs(so-sc)<36)continue; /* 站房後面留給站前廣場 */
+    const f=frameAt(so,off);nearest(f.x,f.z);const h=baseH(f.x,f.z);if(NT_d<16||h<waterY+2||RD<RW+8||TOWN>0.3||BIO>0.4&&Math.abs(so-sc)<62&&(so*7%2<1.3||off<0)||!slopeOk(f.x,f.z,6))continue; /* 沙漠車站對面留給店面街 */
+    addHouse(st.hill?(NORD>0.5||rand(),[24,26,28,24][q%4]):NORD>0.5&&BIO<0.3?12:BIO>0.4?(rand(),westHome(f.x,f.z)):Math.floor(rand()*6),f.x,f.z,f.hd+(rand()<0.5?Math.PI/2:-Math.PI/2)+(rand()-0.5)*0.4,0.85+rand()*0.35);}
 }
 
 /* ================= waterfall, castle, church ================= */

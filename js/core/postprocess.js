@@ -162,20 +162,22 @@ uniform sampler2D tAir;
 uniform float focus, aperture, warmth, dusk, airOn, haze;
 uniform vec3 sunlight, sunView, mistTint;
 uniform vec2 px;
-// 圓形光圈。抑制遠側模糊取到近處的車身，保留細管與輪廓。
+// 圓形光圈，只柔化主角後方很遠的背景，近處一律清楚。抑制遠側模糊取到近處的車身，保留細管與輪廓。
+// 很亮的取樣點降低比重，燈火才不會散成一粒粒白點。
 vec3 lens(float z){
   vec3 center=texture2D(tex,vU).rgb;
-  float radius=aperture*clamp((abs(1.0-focus/z)-0.28)*1.6,0.0,1.65);
+  float radius=aperture*clamp((1.0-focus/z-0.62)*2.6,0.0,0.95);
   if(radius<0.25||z>nf.y*0.97)return center; /* 天空不模糊，星星才會是一個點 */
-  vec3 total=center;
-  float weight=1.0;
+  float weight=1.0/(1.0+dot(center,vec3(0.4)));
+  vec3 total=center*weight;
   vec2 dir=vec2(1.0,0.0);
   for(int i=0;i<12;i++){
     dir=mat2(-0.73737,0.67549,-0.67549,-0.73737)*dir;
     vec2 uv=vU+dir*sqrt((float(i)+0.5)/12.)*radius*px;
     float other=viewZ(uv);
     float w=smoothstep(0.60,0.94,other/min(z,focus*1.6));
-    total+=textureLod(tex,uv,0.0).rgb*w;weight+=w;
+    vec3 s=textureLod(tex,uv,0.0).rgb;w/=1.0+dot(s,vec3(0.4));
+    total+=s*w;weight+=w;
   }
   return total/weight;
 }
@@ -198,7 +200,7 @@ vec3 aces(vec3 v){
 void main(){
   float z=viewZ(vU);
   vec3 c = max(lens(z), 0.0);
-  if (useAO > 0.5) { float a = texture2D(tAO, vU).r; c *= mix(vec3(0.10, 0.09, 0.08), vec3(1.0), a); }
+  if (useAO > 0.5) { float a = texture2D(tAO, vU).r; a = mix(a, 1.0, 0.55 * smoothstep(0.25, 1.1, dot(c, vec3(0.3, 0.6, 0.1)) * exposure)); c *= mix(vec3(0.09, 0.075, 0.065), vec3(1.0), a); }
   // 遠處的薄霧：朝太陽的方向是金色，背光的方向是藍紫色，遠近才分得開。
   float toSun=pow(max(dot(normalize(viewPos(vU)),sunView)*0.5+0.5,0.0),3.0);
   vec3 gold=mix(vec3(0.30,0.29,0.40),vec3(1.05,0.60,0.27),toSun);
@@ -213,10 +215,10 @@ void main(){
   c += texture2D(tBloom, vU).rgb * (0.033+0.026*warmth+0.023*dusk);
   vec2 q = vU - 0.5; c *= 1.0 - smoothstep(0.06,0.55,dot(q,q))*0.31;
   c = aces(c * exposure * 1.18);
-  c = mix(c, c*c*(3.0-2.0*c), 0.10+0.28*warmth); /* 斜光時加深對比 */
+  c = mix(c, c*c*(3.0-2.0*c), 0.20+0.18*warmth); /* 斜光時加深對比 */
   float luma=dot(c,vec3(0.2126,0.7152,0.0722));
-  c=mix(vec3(luma),c,0.94);
-  c*=mix(vec3(0.90,1.02,1.09),mix(vec3(1.06,1.01,0.92),vec3(1.13,1.0,0.82),warmth),smoothstep(0.01,0.62,luma));
+  c=mix(vec3(luma),c,1.02);
+  c*=mix(mix(vec3(0.96,1.00,1.05),vec3(0.90,1.02,1.09),dusk),mix(vec3(1.06,1.01,0.92),vec3(1.13,1.0,0.82),warmth),smoothstep(0.01,0.62,luma));
   c+=vec3(0.004,0.007,0.010)*(1.0-luma);
   c = mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   c += (fract(sin(dot(gl_FragCoord.xy + seed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
@@ -225,7 +227,7 @@ void main(){
   focus:{value:1},aperture:{value:0},warmth:{value:0},dusk:{value:0},haze:{value:0},mistTint:{value:new THREE.Color()},
   tex: { value: main.texture }, tAO: { value: aoB.texture }, tBloom: { value: mips[0].texture }, exposure: { value: 1 }, useAO: { value: 1 }, seed: { value: 0 } });
 
-  const size = new THREE.Vector2();
+  const size = new THREE.Vector2(); let softness = 1;
   const MAX_PIXELS = 3.7e6; /* 約 2560×1440；4K 螢幕會自動縮小畫布，避免太吃顯示卡 */
   function resize() {
     renderer.setPixelRatio(q.level === 0 ? Math.min(1, Math.sqrt(MAX_PIXELS / (innerWidth * innerHeight))) : Math.min(devicePixelRatio || 1, 2, Math.sqrt(MAX_PIXELS / (innerWidth * innerHeight))));
@@ -262,7 +264,8 @@ void main(){
     u.nf.value.set(camera.near,camera.far);
     u.focus.value=Math.max(3,camera.position.distanceTo(loco.position)-2.6);
     const apertureScale=photoSite==='mountain'?0.08:photoFocus?0.16:photoSite==='bridge'?0.32:photoSite==='forest'?0.53:1;
-    u.aperture.value=previewing?(q.level>0?3.15:1.75)*main.height/800*apertureScale:0;
+    softness+=((photoStill?1:0)-softness)*0.12;if(softness<0.02&&!photoStill)softness=0;
+    u.aperture.value=previewing?(q.level>0?3.15:1.75)*main.height/800*apertureScale*softness:0;
     u.warmth.value=golden;
     u.dusk.value=nightF;
     u.haze.value=(0.038+golden*0.085+nightF*0.09+0.08*rainAmt)*(1-camTun);

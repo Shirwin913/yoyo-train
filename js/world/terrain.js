@@ -2,7 +2,7 @@
 'use strict';
 
 /* 地形網格建好後的查詢表。樹與草直接貼著網格，不會浮起來或陷下去 */
-const GROUND={size:3400,seg:560,y:null,n:null};
+const GROUND={size:3400,seg:560,y:null,n:null,cut:null};
 function groundCell(x,z){
   const G=GROUND,i=Math.round((x/G.size+0.5)*G.seg),j=Math.round((z/G.size+0.5)*G.seg);
   return i<0||j<0||i>G.seg||j>G.seg?-1:j*(G.seg+1)+i;
@@ -10,6 +10,10 @@ function groundCell(x,z){
 function groundSteep(x,z){const q=groundCell(x,z);return q<0?1:1-GROUND.n[q*3+1];}
 function groundNormal(x,z,v){const q=Math.max(0,groundCell(x,z))*3;return v.set(GROUND.n[q],GROUND.n[q+1],GROUND.n[q+2]);}
 function groundY(x,z){
+  const h=coarseY(x,z);if(!recut(x,z))return h;
+  nearest(x,z);const m=cutMargin();return m<0?h:lerp(h,terrainH(x,z),smooth(0,9,m)); /* 洞口附近另外鋪了細網格，見 tunnels.js */
+}
+function coarseY(x,z){
   const G=GROUND,w=G.seg+1,X=clamp((x/G.size+0.5)*G.seg,0,G.seg-0.001),Z=clamp((z/G.size+0.5)*G.seg,0,G.seg-0.001);
   const i=Math.floor(X),j=Math.floor(Z),u=X-i,v=Z-j,q=j*w+i,at=k=>G.y[k*3+1],a=at(q),b=at(q+w),c=at(q+w+1),d=at(q+1);
   return u+v<=1?a+(d-a)*u+(b-a)*v:c+(b-c)*(1-u)+(d-c)*(1-v);
@@ -218,11 +222,11 @@ float tpV=mix((fine*0.6+mid*0.4)*0.3,0.3,slope);
 function terrainMaterial(){
   const m=TM({vertexColors:true,roughness:0.95});
   m.onBeforeCompile=sh=>{
-    sh.uniforms.tpTex={value:TERR_TEX};sh.uniforms.stoneMap={value:STONE_TEX};sh.uniforms.reliefMap={value:RELIEF_TEX};
+    sh.uniforms.tpTex={value:TERR_TEX};sh.uniforms.stoneMap={value:STONE_TEX};sh.uniforms.reliefMap={value:RELIEF_TEX};sh.uniforms.lawnMap={value:LAWN.map};sh.uniforms.lawnFrom=LAWN.from;
     sh.vertexShader='attribute vec4 aLand;varying vec4 landA;varying vec3 vTpP,vTpN;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
       vTpP=(modelMatrix*vec4(transformed,1.)).xyz;vTpN=objectNormal;landA=aLand;`);
-    sh.fragmentShader='varying vec4 landA;varying vec3 vTpP,vTpN;uniform sampler2D tpTex,stoneMap;\n'+RELIEF_GLSL+sh.fragmentShader
-      .replace('#include <color_fragment>','#include <color_fragment>\n'+LAND_GLSL)
+    sh.fragmentShader='varying vec4 landA;varying vec3 vTpP,vTpN;uniform sampler2D tpTex,stoneMap,lawnMap;uniform vec2 lawnFrom;\n'+RELIEF_GLSL+sh.fragmentShader
+      .replace('#include <color_fragment>','#include <color_fragment>\n'+LAND_GLSL+LAWN_GLSL)
       .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(landN,0.)).xyz);'+bumpCode(BUMP[0]));
     alpineLight.apply(sh,'vTpP');
   };

@@ -12,8 +12,11 @@ const WALK_ROWS = (() => {
 const ROAD_ROWS = (() => { const g = 0x7d786e, r = 0x5c5d5e, k = SK.road; return [...WALK_ROWS.inner, { o: 27.49, y: 0.11, c: g, k: SK.sett }, { o: 27.95, y: 0.12, c: r, k }, { o: 29.6, y: 0.17, c: r, k }, { o: 31.2, y: 0.2, c: r, k }, { o: 32.8, y: 0.2, c: r, k }, { o: 34.4, y: 0.17, c: r, k }, { o: 36.05, y: 0.12, c: g, k: SK.sett }, { o: 36.51, y: 0.11, c: 0xb4aa98, k: SK.plaster }, ...WALK_ROWS.outer]; })();
 /* 步道：暖色小方石，兩道石板帶把路面分成三份 */
 const PLAZA_ROWS = (() => { const s = 0xa08a72, b = 0xb3a994, k = SK.sett; return [...WALK_ROWS.inner, { o: 27.47, y: 0.18, c: s, k }, { o: 28.7, y: 0.185, c: s, k }, { o: 29.7, y: 0.17, c: b, k: SK.flag }, { o: 30.3, y: 0.17, c: s, k }, { o: 32, y: 0.19, c: s, k }, { o: 33.7, y: 0.17, c: b, k: SK.flag }, { o: 34.3, y: 0.17, c: s, k }, { o: 35.4, y: 0.185, c: s, k }, { o: 36.53, y: 0.18, c: 0xb4aa98, k: SK.plaster }, ...WALK_ROWS.outer]; })();
-const LANE_ROWS = [55.7, 56.3, 57.4, 58.5, 59.1].map((o, i) => ({ o, y: [0.0, 0.05, 0.08, 0.05, 0.0][i], c: i < 4 ? 0x8a7d68 : undefined, k: SK.gravel }));
+/* 後巷：小方石，中間一道石板排水溝。o 是離巷子中央的距離 */
+const LANE_HALF = 2.1, LANE_ROWS = [[-2.1, 0.01, 0x8d8474], [-1.6, 0.06, 0x8d8474], [-0.25, 0.075, 0xa39a88], [0.25, 0.075, 0x8d8474], [1.6, 0.06, 0x8d8474], [2.1, 0.01]].map(([o, y, c], i) => ({ o, y, c, k: i === 2 ? SK.flag : SK.sett }));
 const ZEBRA = [-12, 100], TOWN_END = 186, ROUND_O = 33.1; /* 斑馬線的位置、街尾圓環的圓心 */
+/* 後巷中央離鐵道多遠；市集那側要繞過教堂後面 */
+const laneO = (side, q) => 57.5 + (side < 0 ? 9.9 * smooth(34, 17, Math.abs(q - 70)) : 0);
 /* 靠街兩排輪流出現的房型，與後排的小屋 */
 const STATION_TYPES = [18, 16, 20, 10, 15, 14, 18, 20, 9];
 const MARKET_TYPES = [19, 14, 16, 8, 15, 19, 18, 7];
@@ -27,7 +30,16 @@ function buildTown(st, rand, addHouse, steel) {
   const dirTo = (f, sg) => Math.atan2(f.sx * sg, f.sz * sg), okAt = (x, z) => { const h = baseH(x, z); return h > waterY + 1.5 && RD > RW + 5; };
   const spot = (q, o) => { const f = frameAt(sc + q, o); f.ok = okAt(f.x, f.z); f.at = [f.x, terrainH(f.x, f.z), f.z]; return f; };
   resetTownMap(townC[0], townC[1]); writeRoadNames(st.name + '大街', '市集步道');
-  const streets = { 1: new Street(sc, 1, -177.6, 177.6, ROAD_ROWS), '-1': new Street(sc, -1, -190, 190, PLAZA_ROWS) };
+  /* 大街與步道的兩端都是圓環：往城外、往後面的城區、過平交道到對面，都從這裡走 */
+  const rounds = { 1: {}, '-1': {} };
+  for (const side of [1, -1]) for (const e of [-1, 1]) {
+    const f = frameAt(sc + e * TOWN_END, side * ROUND_O); if (side < 0 && !(openTrack(sc + e * TOWN_END, 16) && range(0, 7, 1).every(k => okAt(f.x + Math.cos(k * 0.785) * 11, f.z + Math.sin(k * 0.785) * 11)))) continue;
+    rounds[side][e] = addDisc(f.x, f.z, 9.4, { town: true, out: Math.atan2(f.tz * e, f.tx * e) }); blockGround(f.x, f.z, 0, 8.6, 8.6);
+  }
+  for (const e of [-1, 1]) if (rounds[-1][e]) buildCrossing(sc + e * TOWN_END, [rounds[-1][e], rounds[1][e]]);
+  /* 街道的最後十幾公尺順著圓環的弧度收邊 */
+  const layout = side => (q, o) => { const e = Math.sign(q), u = Math.abs(q), l = o - ROUND_O, R = side > 0 && o > 27.46 && o < 36.53 ? 9.2 : 11.72, f = frameAt(sc + (u > 160 && rounds[side][e] ? e * lerp(160, TOWN_END - Math.sqrt(Math.max(0, R * R - l * l)), (u - 160) / 16) : q), side * o); return [f.x, terrainH(f.x, f.z), f.z]; };
+  const streets = { 1: new Street(sc, 1, -176, 176, ROAD_ROWS, layout(1)), '-1': new Street(sc, -1, -176, 176, PLAZA_ROWS, layout(-1)) };
   for (const side of [1, -1]) {
     const S = streets[side]; S.build(list); S.walk = [-170, 170]; S.blocks = []; S.lanes = side > 0 ? [26.2, 39.05] : [26.1, 29.2, 32, 34.6, 39.05]; if (side > 0) { S.cross = ZEBRA; S.curb = [26.95, 37.0]; }
     const pave = (q, o) => S.at(q, o);
@@ -43,6 +55,7 @@ function buildTown(st, rand, addHouse, steel) {
         let i=Math.floor(rand()*types.length);
         if(types[i]===last)i=(i+1)%types.length;
         const turn=rand()-0.5,scale=rand();
+        if(Math.abs(q)>174.5||row&&laneO(side,q)>58)continue; /* 街尾是圓環；教堂後面讓給巷子 */
         if(off===44&&nearLink(q,7.6)||row&&nearLink(q,10.4))continue; /* 後排讓出橫街 */
         const corner=off===44&&nearLink(q,15)&&last!==17;
         const type=corner?17:types[i];
@@ -51,7 +64,7 @@ function buildTown(st, rand, addHouse, steel) {
         const span=((SHOP_SPEC[type]?.w||6)/2+(corner?0.98:0.43))*h.s;
         if(homes.some(p=>Math.hypot(p.x-h.x,p.z-h.z)<span+p.span+0.28))continue;
         if(!addHouse(type,h.x,h.z,h.rot,h.s))continue;
-        last=type;h.span=span;homes.push(h);blockGround(h.x,h.z,h.rot,span,3.6*h.s);
+        last=type;h.span=span;homes.push(h);blockGround(h.x,h.z,h.rot,span,3.6*h.s,3);
       }
     }
     /* 路燈、行道樹、彩旗 */
@@ -75,21 +88,20 @@ function buildTown(st, rand, addHouse, steel) {
       const F = grp(list, ...S.at(Q, o), rand() * 6);
       if (rand() < 0.6) for (let i = 0; i < 1 + Math.floor(rand() * 3); i++) barrelHQ(F, (i - 1) * 0.7); else { crateHQ(F, 0, 0, 0, 0, 0.72, 0.56, 0.62); crateHQ(F, 0.1, 0.58, 0.04, 0.35, 0.56, 0.42, 0.48); }
     }
-    backLane(side);
-    for(const q of TOWN_LINKS[side])passage(q,side);
   }
   function passage(q,side){
-    // 石板巷從人行道接到後巷，兩側留出樹穴、花台和小型休息區。
+    // 石板巷從人行道接到後巷，兩側留出樹穴、花台和小型休息區。巷口立短柱，車子不能進大街。
     const pos=(o,dx)=>spot(q+dx,side*o);
     if([41.4,46,51,55.8,57.4].some(o=>!pos(o,0).ok||NT_d<o-6))return;
+    for(const dx of [-1.25,0,1.25]){const b=pos(54.6,dx);bag.put('bollard',[b.x,groundY(b.x,b.z)+0.05,b.z],0);}
     const profile=[-2.15,-1.88,-1.55,1.55,1.88,2.15].map((o,i)=>({
       o,y:i===0||i===5?0:0.035,c:i===2?0xb9ac93:0x938876,k:i===2?SK.flag:SK.sett
     }));
-    new Street(sc,side,41.35,56.35,profile,(o,dx)=>{
+    new Street(sc,side,41.35,55.6,profile,(o,dx)=>{
       const f=pos(o,dx),y=Math.max(f.at[1],groundY(f.x,f.z));
       return [f.x,y+lerp(0.192,0.052,smooth(41.35,46,o)),f.z];
     }).build(list);
-    for(let o=42;o<=56;o+=1.5){
+    for(let o=42;o<=55.5;o+=1.5){
       const f=pos(o,0);blockGround(f.x,f.z,f.hd,1.1,2.25);
     }
     for(const e of [-1,1]){
@@ -108,10 +120,11 @@ function buildTown(st, rand, addHouse, steel) {
       blockGround(b.x,b.z,ry,1.12,0.55);
     }
   }
-  mainStreet(); stationGarden(); marketStreet();
+  mainStreet(); marketStreet();
   let keepAt = null; { let best = null, bh = -1e9; for (let q = 0; q < 260; q++) { const a = rand() * 6.28, r = 170 + rand() * 260, x = townC[0] + Math.cos(a) * r, z = townC[1] + Math.sin(a) * r, h = baseH(x, z); if (RD < RW + 30) continue; nearest(x, z); if (NT_d < 55) continue; let low = h; for (let k = 0; k < 8; k++) low = Math.min(low, baseH(x + Math.cos(k * 0.785) * 30, z + Math.sin(k * 0.785) * 30)); const mark = h - 3 * Math.max(0, h - low - 13); /* 太陡的地方地基會懸空 */ if (mark > bh) { bh = mark; best = [x, z, h]; } }
-    if (best) { keepAt = [best[0], best[1], Math.atan2(townC[0] - best[0], townC[1] - best[1])]; castle(list, wins, best[0], best[2], best[1], keepAt[2], 1.25); } }
-  buildDistrict(st, addHouse, okAt, homes, keepAt);
+    if (best) { keepAt = [best[0], best[1], Math.atan2(townC[0] - best[0], townC[1] - best[1])]; castle(list, wins, best[0], best[2], best[1], keepAt[2], 1.25); blockGround(best[0], best[1], keepAt[2], 20, 30, 2); } }
+  const joints = buildDistrict(st, addHouse, okAt, homes, keepAt, rounds);
+  for (const side of [1, -1]) { backLane(side); for (const q of TOWN_LINKS[side]) passage(q, side); }
   meshOf(list, vcMat); meshOf(paint, paintMat, null, false); meshOf(lamps, lampMat, null, false); meshOf(wins, windowMat, null, false); lightPools(pools); plates.flush(); bag.flush();
   ['red', 'amber', 'green'].forEach((k, i) => meshOf(lit[i], TRAFFIC[k], null, false)); for (const g of lit[3]) world.add(new THREE.Mesh(g, walkFace));
 
@@ -142,9 +155,19 @@ function buildTown(st, rand, addHouse, steel) {
   /* 一排籬笆：從 q0 到 q1，每片 2 公尺，gap 是門口 */
   function fence(kind, side, q0, q1, o, gap, col) { const a = frameAt(sc + (q0 + q1) / 2 - 2, side * o), b = frameAt(sc + (q0 + q1) / 2 + 2, side * o), step = 7.9 / Math.hypot(a.x - b.x, a.z - b.z); /* 彎道外側比較長，間距跟著縮放 */
     for (let q = q0 + step / 2; q <= q1 - step * 0.45; q += step) { if (gap !== undefined && Math.abs(q - gap) < 1.1) continue; const f = spot(q, side * o); if (f.ok) bag.put(kind, f.at, f.hd - Math.PI / 2, 1, col); } }
+  /* 後巷：把兩端的城門街和中間的橫街全部接起來。只在相鄰兩個路口之間鋪，不會有斷頭路 */
   function backLane(side) {
-    const good = q => { const f = spot(q, side * 57.4); return f.ok && NT_d > 50 && !(side < 0 && Math.abs(q - 70) < 13); }; let a = null;
-    for (let q = -172; q <= 180; q += 8) { if (q <= 172 && good(q)) { if (a === null) a = q; continue; } if (a !== null && q - 8 - a >= 16) { new Street(sc, side, a, q - 8, LANE_ROWS, (Q, o) => { const f = frameAt(sc + Q, side * o); return [f.x, Math.max(terrainH(f.x, f.z), groundY(f.x, f.z)) + 0.02, f.z]; }).build(list); for (let u = a; u <= q - 8; u += 3) { const f = frameAt(sc + u, side * 57.4); blockGround(f.x, f.z, f.hd, 1.5, 1.8); } } a = null; }
+    const J = joints[side].slice().sort((a, b) => a.q - b.q), spotAt = q => { const f = frameAt(sc + q, side * laneO(side, q)); return [f.x, f.z]; };
+    const lay = (qa, qb, a, b) => { /* a、b 是兩端街道的邊緣，不給就停在 q */
+      const pts = [...(a ? [a] : []), ...range(qa, qb, 3).map(spotAt), ...(b ? [b] : [])]; let last = null; for (const [x, z] of pts) { const h = terrainH(x, z); if (!okAt(x, z) || trackDist(x, z) < 45 || last !== null && Math.abs(h - last) > 1.1) return false; last = h; }
+      const path = new Path(pts), lane = new Street(0, 1, 0, path.len, LANE_ROWS, (s, o) => { const p = path.at(s, o); return [p.x, Math.max(terrainH(p.x, p.z), groundY(p.x, p.z)) + 0.03, p.z]; }, 1.6); lane.build(list);
+      for (let s = 0; s <= path.len; s += 1.5) { const p = path.at(s, 0); blockGround(p.x, p.z, p.hd, 2.3, 1.2); }
+      for (let s = 7; s < path.len - 5; s += 24) { const p = path.at(s, side * (s % 48 > 24 ? 2.45 : -2.45)); if (townSpot(p.x, p.z) !== 3) bag.put('lamp', [p.x, groundY(p.x, p.z), p.z], own() * 6); }
+      return true;
+    };
+    /* 兩端接到從圓環往外的街道，靠鎮中心那一側的路緣 */
+    const mouth = j => { if (!j.round) return null; const p = j.path.at(j.meet, Math.sign(j.q) * side * 3.55); return [p.x, p.z]; }, inner = (j, e) => j.round ? j.q - Math.sign(j.q) * 8 : j.q + e * 3.7;
+    let a = 0; while (a < J.length) { let b = J.length - 1; while (b > a && !lay(inner(J[a], -1), inner(J[b], 1), mouth(J[a]), mouth(J[b]))) b--; if (b === a && !J[a].round) lay(J[a].q - 4.5, J[a].q + 4.5); a = b + 1; }
   }
   /* 後排小屋的前院：石板小徑、籬笆、果樹 */
   function yard(h) {
@@ -152,17 +175,9 @@ function buildTown(st, rand, addHouse, steel) {
     for (let i = 0; i < 6; i++) { const p = near(h, (own() - 0.5) * 0.3, 3.5 * h.s + 0.35 + i * 0.62), o = Math.abs((p[0] - h.x) * Math.sin(h.rot) + (p[2] - h.z) * Math.cos(h.rot)); if (h.o - o < 59.3) break; grp(list, p[0], Math.max(p[1], groundY(p[0], p[2])), p[2], h.rot + (own() - 0.5) * 0.3)(as(SK.flag, RB(0.85, 0.1, 0.5, 0.02)), 0xa59c8b, 0, 0.02, 0); blockGround(p[0], p[2], h.rot, 0.6, 0.5); }
     for (const e of [-1, 1]) { if (own() < 0.7) bag.put(own() < 0.5 ? 'potA' : 'potB', near(h, e * 1.15, 3.35 * h.s), own() * 6, 1 + own() * 0.5); const p = near(h, e * (2.7 + own()), 4.6 + own()), k = own(); if (k < 0.4) { townTrees.push({ kind: own() < 0.3 ? 'autumn' : 'broad', at: [p[0], p[1] - 0.05, p[2], 0.26 + own() * 0.16, own()] }); } else if (k < 0.62) { bag.put('veg' + Math.floor(own() * 3), near(h, e * 2.6, 4.7), h.rot); blockGround(p[0], p[2], h.rot, 0.7, 1.2); } }
   }
-  /* 街屋後面的院子：菜園、工具間、曬衣架、鞦韆 */
-  function garden(h) {
-    const { q, side } = h, k = own(), put = (n, X, Z, ry, hw, hd) => { const p = near(h, X, Z); if (!okAt(p[0], p[2])) return; bag.put(n, p, h.rot + (ry || 0)); if (hw) blockGround(p[0], p[2], h.rot + (ry || 0), hw, hd); };
-    fence(own() < 0.6 ? 'picket' : 'hedge', side, q - 4, q + 4, 55.1, q + 1, own() < 0.6 ? 0xe0dccf : 0x7a5a3c);
-    if (k < 0.3) { put('veg' + Math.floor(own() * 3), -2.2, -6.6, 0, 0.7, 1.3); put('veg' + Math.floor(own() * 3), -0.6, -6.6, 0, 0.7, 1.3); put('shed', 2.3, -7.6, Math.PI, 1.2, 1); } else if (k < 0.55) put('laundry', 0, -6.4, 0.1); else if (k < 0.7) { put('swing', 0.6, -6.8, 0.3); } else if (k < 0.85) { put('shed', -2.2, -7.5, Math.PI, 1.2, 1); put('veg1', 1.6, -6.4, 0, 0.7, 1.3); }
-    if (own() < 0.5) { const p = near(h, 3.2, -6 - own() * 2); townTrees.push({ kind: own() < 0.35 ? 'autumn' : 'broad', at: [p[0], p[1] - 0.05, p[2], 0.28 + own() * 0.18, own()] }); }
-  }
   /* ---------- 車站前的大街 ---------- */
   function mainStreet() {
     const S = streets[1], hd = q => frameAt(sc + q, 0).hd, line = (q0, q1, o0, o1, c) => mark(paint, S, q0, q1, o0, o1, c || LINE_W), clear = (q, m) => ZEBRA.every(z => Math.abs(q - z) > m), BUS = 24;
-    for (const h of homes) if (h.row === 44 && !(h.side < 0 && Math.abs(h.q - 70) < 24)) garden(h);
     /* 標線：雙黃線、車道邊線、斑馬線、停止線 */
     for (let q = -176; q < 176; q += 4.4) if (clear(q + 2.2, 7.4)) for (const e of [-0.12, 0.12]) line(q, q + 4.4, ROUND_O + e - 0.045, ROUND_O + e + 0.045, LINE_Y);
     for (const z of ZEBRA) {
@@ -182,33 +197,15 @@ function buildTown(st, rand, addHouse, steel) {
     line(BUS - 9, BUS + 9, 30.0, 30.12, LINE_Y); for (const e of [-9, 9]) line(BUS + e - 0.06, BUS + e + 0.06, 28.05, 30.1, LINE_Y); { const p = S.at(BUS, 29.0); plates.add(plateGeo(SIGN.bus, 1.5, 1.5), p[0], p[1] + 0.025, p[2], hd(BUS), -Math.PI / 2 - (S.at(BUS + 1, 29)[1] - S.at(BUS - 1, 29)[1]) / 2); }
     const face = dirTo(frameAt(sc + BUS, 0), 1); busShelter(list, plates, S.at(BUS + 2, 24.95), face); for (const e of [-1.3, 0, 1.3]) S.blocks.push({ q: BUS + 2 + e, o: 24.7, r: 1.0, lean: 1 });
     for (let i = 0; i < 3; i++) { const p = S.at(BUS - 0.5 - i * 1.0, 26.3 - (i % 2) * 0.35); standFolk(p[0], p[1], p[2], face + (own() - 0.5) * 0.9, own); S.blocks.push({ q: BUS - 0.5 - i, o: 26.4, r: 0.45, lean: -1 }); }
-    /* 街尾的圓環 */
-    const loop = []; const R = 5.9, turn = [2.35, 1.7, 1, 0.35, -0.35, -1, -1.7, -2.35];
-    for (const e of [-1, 1]) {
-      const c = frameAt(sc + e * TOWN_END, ROUND_O), Y = (x, z) => terrainH(x, z) + 0.15; roadDisc(list, c.x, c.z, 9.4, Y, 2.6); blooms(grp(list, c.x, Y(c.x, c.z) + 0.26, c.z, 0), 0, 0, 0, 3.4, 3.4, own, [0xc93f56, 0xd9a63a, 0xf0e2d0], 240); blockGround(c.x, c.z, 0, 8.6, 8.6);
-      lampPostHQ(grp(list, c.x, Y(c.x, c.z) + 0.2, c.z, 0), grp(lamps, c.x, Y(c.x, c.z) + 0.2, c.z, 0)); const g = new THREE.Sprite(glowMat); g.position.set(c.x, c.y > 0 ? Y(c.x, c.z) + 4.4 : 0, c.z); g.scale.set(4.5, 4.5, 1); world.add(g); pools.push({ x: c.x, z: c.z, r: 6, y: (X, Z) => Y(X, Z) + 0.05 });
-      const s = frameAt(sc + e * (TOWN_END - 2.2), ROUND_O); signPost(list, plates, [s.x, Y(s.x, s.z) + 0.15, s.z], hd(e * TOWN_END) + (e > 0 ? Math.PI : 0), [[SIGN.round, 0.62]], 2.2); for (let i = -2; i <= 2; i++) { const a = i * 0.42, p = frameAt(sc + e * (TOWN_END + Math.cos(a) * 9.9), ROUND_O + Math.sin(a) * 9.9); bag.put('bollard', [p.x, terrainH(p.x, p.z) + 0.02, p.z], 0); }
-    }
-    for (let q = -170; q <= 170; q += 6) loop.push(S.at(q, 34.6)); for (const e of [1, -1]) { for (const t of turn) { const f = frameAt(sc + e * (TOWN_END + Math.cos(t) * R), ROUND_O + e * Math.sin(t) * R); loop.push([f.x, terrainH(f.x, f.z) + 0.165, f.z]); } if (e > 0) for (let q = 170; q >= -170; q -= 6) loop.push(S.at(q, 31.55)); }
-    const road = new Loop(loop), shut = () => LIGHTS.car !== 'green', amber = () => LIGHTS.car === 'amber'; for (const z of ZEBRA) { road.stop(S.at(z + 3.6, 31.55), shut, amber); road.stop(S.at(z - 3.6, 34.6), shut, amber); }
-    const n = 8; for (let i = 0; i < n; i++) road.add(i === 2 ? 'bus' : pickCar(own).kind, (i + own() * 0.5) / n, own, i === 2 ? { halt: road.where(S.at(BUS, 31.55)), wait: 0, rest: 0, color: 0x2f6b4a } : {}); ROADS.push(road);
+    /* 兩個方向各一線道，在斑馬線前等紅燈；公車在站前靠站 */
+    const shut = () => LIGHTS.car !== 'green', amber = () => LIGHTS.car === 'amber', angle = e => { const f = frameAt(sc + e * TOWN_END, 0); return Math.atan2(-f.tz * e, -f.tx * e); };
+    addEdge({ A: rounds[1][-1], B: rounds[1][1], at: (s, o) => S.at(s, ROUND_O + o), s0: -176, s1: 176, lane: 1.5, gap: 46, city: true, stops: ZEBRA.flatMap(z => [{ s: z + 3.6, d: -1, shut, amber }, { s: z - 3.6, d: 1, shut, amber }]), halt: { s: BUS, d: -1 },
+      ends: [{ a: angle(-1), wide: [-5.6, 3.4] }, { a: angle(1), wide: [-3.4, 5.6] }] });
     /* 標誌與街道家具 */
     signPost(list, plates, S.at(-33, 26.95), hd(0), [[SIGN.park, 0.6]], 2.6); signPost(list, plates, S.at(68, 26.95), hd(68), [[SIGN.park, 0.6]], 2.6); signPost(list, plates, S.at(163, 26.95), hd(163), [[SIGN.limit, 0.62], [SIGN.kids, 0.66]], 3.1); signPost(list, plates, S.at(-163, 36.95), hd(-163) + Math.PI, [[SIGN.limit, 0.62], [SIGN.kids, 0.66]], 3.1); signPost(list, plates, S.at(40, 36.95), hd(40) + Math.PI, [[SIGN.tow, 0.6]], 2.6);
     for (const [q, o, a] of [[-26, 26.9, 0], [70, 37.0, Math.PI]]) signPost(list, plates, S.at(q, o), dirTo(frameAt(sc + q, 0), 1) + a, [[{ board: 12 }, 1.7, 0.42], [{ board: 14 }, 1.9, 0.48]], 3.2);
     for (const q of [-150, -96, -48, 4, 56, 118, 158]) bag.put('manhole', S.at(q, 31.6 + (q % 4 ? 3 : 0)), 0); for (let q = -164; q < 170; q += 24) for (const o of [27.72, 36.28]) { const p = S.at(q, o); p[1] += 0.005; bag.put('drain', p, hd(q) - Math.PI / 2); }
     for (const [k, q, o, a, c] of [['postbox', -30, 26.75, 0], ['booth', 36.5, 25.1, 0], ['hydrant', 50, 26.9, 0], ['hydrant', -85, 37.0, Math.PI], ['cabinet', -36.5, 24.6, 0], ['cabinet', 86, 40.9, Math.PI], ['bin', 19, 24.9, 0, 0x34503f], ['bin', -22, 26.8, 0, 0x34503f], ['bin', 58, 36.95, Math.PI, 0x34503f], ['bin', -118, 36.95, Math.PI, 0x34503f], ['planter', -7, 25, 0], ['planter', 7, 25, 0], ['planter', -28, 24.6, 0], ['advert', 13.5, 25.2, 0], ['bike', -38, 26.0, 0, 0x2f5c86], ['bike', -38.6, 26.1, 0.1, 0x9c2f28]]) { bag.put(k, S.at(q, o), dirTo(frameAt(sc + q, 0), 1) + a, 1, c); if (['booth', 'advert', 'bike'].includes(k)) S.blocks.push({ q, o, r: 0.6, lean: 1 }); }
-  }
-  /* 站前的小花園：石板廣場、樹籬、花圃與幾棵樹 */
-  function stationGarden() {
-    const rows=[19.3,20.8,22.35,23.6].map((o,i)=>({o,y:[0.055,0.12,0.21,0.23][i],c:i===2?0xb3aa96:0xa59c8b,k:SK.flag}));
-    new Street(sc,1,-7.5,7.5,rows).build(list);
-    for(let q=-7;q<=7;q++){
-      const f=frameAt(sc+q,21.5);
-      blockGround(f.x,f.z,f.hd,2.25,0.6);
-    }
-    fence('hedge', 1, -42, -8, 22.9); fence('hedge', 1, 8, 42, 22.9);
-    for (const [q, o] of [[-14, 18.5], [-25, 20], [-35, 17.5], [15, 18.5], [27, 19.5], [37, 17.5]]) { const f = spot(q, o); if (f.ok) townTrees.push({ kind: own() < 0.4 ? 'autumn' : 'broad', at: [f.x, f.at[1] - 0.05, f.z, 0.5 + own() * 0.2, own()] }); }
-    for (const [q, o] of [[-19.5, 20.2], [-30.5, 20.2], [21, 20.2], [32.5, 20.2]]) { const f = spot(q, o); if (!f.ok) continue; const F = grp(list, ...f.at, f.hd); F(as(SK.plaster, new THREE.TorusGeometry(1.35, 0.09, 6, 36).rotateX(Math.PI / 2)), 0xb4aa98, 0, 0.06, 0); F(as(SK.leaf, Cy(1.33, 1.33, 0.1, 32)), 0x3a2c20, 0, 0.04, 0); blooms(F, 0, 0.12, 0, 1.7, 1.7, own, [[0xc93f56, 0xf0e2d0], [0xd9a63a, 0x8a6bb0], [0xc2517a, 0xf0e2d0]][Math.floor(own() * 3)], 420); blockGround(f.x, f.z, 0, 1.2, 1.2); }
   }
   /* ---------- 市集步道：噴泉、攤位、教堂、露天咖啡座 ---------- */
   function marketStreet() {
@@ -223,7 +220,7 @@ function buildTown(st, rand, addHouse, steel) {
     let n = 0; const tones = [0xa8432f, 0x3f6d55, 0xc9a352, 0x31506e, 0xd9d0ba];
     for (const h of homes) { if (h.side > 0 || h.row !== 44 || ![16, 14, 17].includes(h.type) || h.q > 4 && h.q < 42 || Math.abs(h.q) > 160 || !okAt(h.x, h.z)) continue; const t = tones[n++ % 5];
       for (const e of [-1.6, 1.6]) { const p = S.at(h.q + e, 35.0); bag.put('cafe', p, dir(h.q) + Math.PI / 2 + (own() - 0.5) * 0.5, 1, t); if (own() < 0.7) { const u = own() < 0.5 ? 1 : -1, ry = dir(h.q) + (u > 0 ? -Math.PI / 2 : Math.PI / 2); person(list, p[0] - Math.sin(ry) * 0.82, p[1] - 0.02, p[2] - Math.cos(ry) * 0.82, ry, own, true); } } for (const e of [-3.1, 3.1]) bag.put('planter', S.at(h.q + e, 35.1), hd(h.q), 0.9); S.blocks.push({ q: h.q - 1.6, o: 35, r: 1.5, lean: -1 }, { q: h.q + 1.6, o: 35, r: 1.5, lean: -1 }); }
-    for (const e of [-1, 1]) { for (let i = 0; i < 5; i++) bag.put('bollard', S.at(e * 187, 28.4 + i * 1.8), 0); for (const [o, i] of [[27.1, SIGN.walkers], [36.9, SIGN.noEntry]]) signPost(list, plates, S.at(e * 185.5, o), hd(e * 185) + (e > 0 ? 0 : Math.PI), [[i, 0.62]], 2.7); }
+    for (const e of [-1, 1]) { for (let i = 0; i < 5; i++) bag.put('bollard', S.at(e * 175.4, 28.4 + i * 1.8), 0); for (const [o, i] of [[27.1, SIGN.walkers], [36.9, SIGN.noEntry]]) signPost(list, plates, S.at(e * 174, o), hd(e * 174) + (e > 0 ? 0 : Math.PI), [[i, 0.62]], 2.7); }
     for (const q of [-44, 48]) signPost(list, plates, S.at(q, 27.0), dir(q), [[{ board: 13 }, 1.7, 0.42], [{ board: 15 }, 1.9, 0.48]], 3.2);
     for (const [k, q, o] of [['advert', -38, 33], ['postbox', 47, 27.0], ['booth', -76, 25.1], ['bin', 8, 34.9], ['bin', -50, 27], ['bin', 56, 36.9], ['bin', -110, 27], ['bin', 122, 27]]) { bag.put(k, S.at(q, o), dir(q) + (o > 34 ? Math.PI : 0), 1, k === 'bin' ? 0x34503f : undefined); if (o > 27.1 || k === 'booth') S.blocks.push({ q, o, r: 0.8, lean: 1 }); }
     for (let q = -160; q <= 160; q += 32) { if (q === -64 || q === 0 || q === 32) continue; bag.put('planter', S.at(q, 31.95), hd(q) - Math.PI / 2, 1.15); S.blocks.push({ q, o: 31.95, r: 0.9, lean: own() - 0.5 }); }

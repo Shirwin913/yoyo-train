@@ -73,9 +73,9 @@ function standFolk(x, y, z, ry, rnd, more) {
 }
 /* 沿街走的人。street 是街道；街道的 walk 是可以走的範圍，lanes 是走道，blocks 是要繞開的東西 */
 function addWalker(street, rnd, q, more) {
-  const kind = [0, 0, 0, 1, 1, 1, 2, 3, 3, 6, 6, 4][Math.floor(rnd() * 12)], f = newFolk(kind, rnd), lane = street.lanes[Math.floor(rnd() * street.lanes.length)];
+  const kind = more && more.kind !== undefined ? more.kind : [0, 0, 0, 1, 1, 1, 2, 3, 3, 6, 6, 4][Math.floor(rnd() * 12)], f = newFolk(kind, rnd, more && more.kind ? { rainy: false } : null), lane = street.lanes[Math.floor(rnd() * street.lanes.length)];
   const w = Object.assign({ f, st: street, q, o: lane + (rnd() - 0.5) * 0.5, lane: lane + (rnd() - 0.5) * 0.5, dir: rnd() < 0.5 ? 1 : -1, v: (kind === 6 ? 0.72 : 1.05 + 0.35 * rnd()) * (kind === 4 ? 1.1 : 1), now: 0, state: 'walk', t: 0, rest: 8 + rnd() * 50, rnd, home: rnd() < 0.55, mates: [] }, more || {}); f.pose = rnd() < 0.12 ? 1 : 0;
-  const k = rnd(); if (kind !== 4 && kind !== 6 && k < 0.42) { const child = k < 0.17, dog = k > 0.32, m = newFolk(dog ? DOG : child ? 4 + Math.floor(rnd() * 2) : [0, 1, 1, 3, 2][Math.floor(rnd() * 5)], rnd); w.mates.push({ f: m, ahead: dog ? 0.85 : 0, side: dog ? 0.4 : child ? 0.48 : 0.62 }); if (child || dog) w.v *= 0.85; }
+  const k = rnd(); if (kind !== 4 && kind !== 6 && k < 0.42 && !w.alone) { const child = k < 0.17, dog = k > 0.32, m = newFolk(dog ? DOG : child ? 4 + Math.floor(rnd() * 2) : [0, 1, 1, 3, 2][Math.floor(rnd() * 5)], rnd); w.mates.push({ f: m, ahead: dog ? 0.85 : 0, side: dog ? 0.4 : child ? 0.48 : 0.62 }); if (child || dog) w.v *= 0.85; }
   WALKERS.push(w); FOLK.push(f, ...w.mates.map(m => m.f)); return w;
 }
 function stepWalker(w, dt) {

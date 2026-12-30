@@ -44,7 +44,7 @@ function buildTrackHQ(){
     pos.setXYZ(i,x+0.31*y-0.17*z,0.78*y+0.23*x+0.12*z,z+0.22*y-0.15*Math.abs(x));
   }
   rock.computeVertexNormals();
-  const wood=addDetail(TM({color:0xffffff}),OBJ_TEX,1.3,2),iron=new STD({color:0x6a4a3a,metalness:0.55,roughness:0.65}),stone=TM({color:0xffffff,roughness:0.95,flatShading:true});
+  const wood=shadeInTunnel(addDetail(TM({color:0xffffff}),OBJ_TEX,1.3,2),0.34),iron=shadeInTunnel(new STD({color:0x6a4a3a,metalness:0.55,roughness:0.65}),0.08),stone=shadeInTunnel(TM({color:0xffffff,roughness:0.95,flatShading:true}),0.34);
   const share=g=>{const q=new THREE.BufferGeometry();q.attributes=g.attributes;q.index=g.index;q.userData.shared=true;return q;};
   let k=0;for(let q=0;q<n;q++){
     const s0=q*SEGL,s1=Math.min(L,s0+SEGL),k0=k;while(k<total&&k*step<s1)k++;const m=k-k0,ms=Math.floor((s1-s0)*per);sampleTrack((s0+s1)/2,S1);

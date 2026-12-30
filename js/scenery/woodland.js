@@ -52,7 +52,7 @@ function growMeadow(){
       const q=s+(rnd()-0.5)*4.2,idx=idxOf(q);
       if(BR[idx]>0.1||TUL[idx]>0.1)continue;
       const f=frameAt(q,side*(band+1.9*(rnd()-0.5))),{x,z}=f,h=terrainH(x,z);
-      if(BIO>0.32||h>122||!grassOk(x,z,h))continue;
+      if(BIO>0.32||h>122||onLawn(x,z)||!grassOk(x,z,h))continue;
       dummy.position.set(x,h-0.04,z);dummy.rotation.set(0,6.28*rnd(),0);
       dummy.scale.setScalar(0.7+0.63*rnd());dummy.updateMatrix();
       patches.push([dummy.matrix.clone(),rnd()<0.8?color:0xfff1c4]);
@@ -116,17 +116,19 @@ function growDesert(P,rocks,inField,clear){
     nearest(x,z);if(NT_d<4.6||onPaving(x,z,1)||townSpot(x,z)||!clear(x,z)||inField(x,z))continue;
     P[rnd()<0.86?'bunch':'sage'].push([x,groundY(x,z),z,0.7+0.7*rnd(),rnd()]);
   }
+  if(WEST.view)canyonView=WEST.view; // 有西部小鎮時，預覽就看小鎮
 }
 
 function growWoodland(P,inField,houses,rocks) {
   nearFoliage.length=0;
+  if(HILL.view)for(const k of ['pine','spruce','birch','broad','autumn','bush'])P[k]=P[k].filter(p=>!hillSight(p[0],p[2]));
   growUnderstory(inField);
   growMeadow();
   growScree(inField);
   growOutcrops();
-  const rnd=mulberry32(seed^5478), fence=[], homes=houses.flat(), taken=new Set(), lot=(x,z)=>Math.floor(x/8)*4096+Math.floor(z/8);
+  const rnd=mulberry32(seed^5478), homes=houses.flat(), taken=new Set(), lot=(x,z)=>Math.floor(x/8)*4096+Math.floor(z/8);
   for(const p of homes)for(let i=-1;i<2;i++)for(let j=-1;j<2;j++)taken.add(lot(p[0]+i*8,p[2]+j*8));
-  const clear=(x,z)=>!taken.has(lot(x,z))&&!crossings.some(c=>onCrossingRoad(c,x,z,1.8));
+  const clear=(x,z)=>!taken.has(lot(x,z))&&!onAnyRoad(x,z,1.8)&&!hillSight(x,z);
   growDesert(P,rocks,inField,clear);
   growForest(P,inField,clear);
 
@@ -151,25 +153,12 @@ function growWoodland(P,inField,houses,rocks) {
     const kind=rnd()<0.33?'bush':rnd()<0.28?'birch':NORD>0.35?'spruce':'broad';
     P[kind].push([x,h,z,0.8+0.85*rnd(),rnd()]);
   }
-  // 小鎮後院與路基之間的矮籬、木欄和行道樹。
-  for(const side of [-1,1]){
-    let prev=null;
-    for(let q=-178;q<=178;q+=2.5){
-      const s=stations[0].sc+q, f=frameAt(s,side*11.8);
-      const {x,z}=f,y=terrainH(x,z);
-      if((side>0&&Math.abs(q)<48)||!clear(x,z)||NT_d<10||y<waterY+1||Math.abs(y-f.y)>2||
-         BR[idxOf(s)]>0.2||TUL[idxOf(s)]>0.1){prev=null;continue;}
-      boxAt(fence,x,y+0.42,z,0.13,1.18,0.13,f.hd,0x65503b);
-      if(prev)for(const h of [0.37,0.81])beam(fence,[prev.x,prev.y+h,prev.z],[x,y+h,z],0.075,0.115,0x79634e);
-      prev={x,y,z};
-      if(rnd()<0.18)P[rnd()<0.67?'broad':'birch'].push([x,y,z,0.88+rnd()*0.43,rnd()]);
-      if(rnd()<0.68)for(let j=0;j<3;j++){
-        const b=frameAt(s+j*0.8,side*(10.4+rnd()*0.6));
-        P.bush.push([b.x,terrainH(b.x,b.z),b.z,1.1+0.85*rnd(),rnd()]);
-      }
-    }
+  // 市區鐵道圍籬外的草皮：每十公尺一棵樹。
+  for(const side of [-1,1])for(let k=-26;k<=26;k++){
+    const s=stations[0].sc+k*10,f=frameAt(s,side*10.4),{x,z}=f,y=terrainH(x,z),i=idxOf(s);
+    if(!onLawn(x,z)||NT_d<10||!clear(x,z)||Math.abs(y-f.y)>2||BR[i]>0.1||TUL[i]>0.1)continue;
+    P[k%4===0?'birch':'broad'].push([x,y,z,0.46+rnd()*0.16,rnd()]);
   }
-  flushIM(fence,unitBox,whiteMat,true);
 }
 
 /* 岩塊：從球體切下許多斜面，留下平整的斷面與稜角 */
@@ -245,7 +234,7 @@ function growScree(inField){
       const f=frameAt(q,offset),{x,z}=f,h=terrainH(x,z);
       const size=base*(i<2?1:0.17+0.39*rnd());
       if(TOWN>0.2||BR[idxOf(q)]>0.12||TUL[idxOf(q)]>0.1||NT_d<3.65+1.35*size||
-        h<waterY+0.3||RIV>0.43||inField(x,z)||!grassOk(x,z,h))continue;
+        h<waterY+0.3||RIV>0.43||inField(x,z)||onTrackbed(x,z,1.6)||onStation(x,z,3)||!grassOk(x,z,h))continue;
       const tint=new THREE.Color(BIO>0.35?0xb7805a:0x888682).multiplyScalar(0.68+rnd()*0.39);
       dummy.position.set(x,h+0.16*size,z);
       dummy.rotation.set(rnd()*0.36-0.18,yaw+0.7*rnd(),rnd()*0.5-0.25,'YXZ');

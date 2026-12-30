@@ -230,6 +230,13 @@ function growUnderstory(inField){
       (fern?ferns:shrubs).push([dummy.matrix.clone(),new THREE.Color(shade,shade,shade*(0.8+0.32*r()))]);
     }
   }
+  /* 隧道口兩旁的邊坡：蕨類與灌木 */
+  for(const t of tunnels)for(const [s0,g] of [[t.s0,1],[t.s1,-1]])for(let j=0;j<150;j++){
+    const f=frameAt(s0+g*(-18+r()*30),(r()<0.5?-1:1)*(9.3+r()*11)),{x,z}=f,h=terrainH(x,z);
+    if(BIO>0.32||h<waterY+0.5||onPortal(0.3)||TUD[NT_i]>1&&NT_d<9||onRoad(x,z,0.8))continue;
+    const fern=r()<0.45,size=0.6+r()*0.8;dummy.rotation.set(0,r()*6.283,0);dummy.position.set(x,groundY(x,z)-0.05,z);dummy.scale.set(size,size*(0.75+0.4*r()),size);dummy.updateMatrix();
+    const shade=0.72+r()*0.34;(fern?ferns:shrubs).push([dummy.matrix.clone(),new THREE.Color(shade,shade,shade*(0.8+0.32*r()))]);
+  }
   closePlants(ferns,frondGeo,understoryFinish,53);
   closePlants(shrubs,shrubGeo,understoryFinish,75);
 }

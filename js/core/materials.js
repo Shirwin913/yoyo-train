@@ -23,8 +23,8 @@ function grp(list,ox,oy,oz,ry,s){s=s||1;return (geo,col,x,y,z,rx,ryy,rz)=>{const
   _eu.set(0,ry||0,0);_q.setFromEuler(_eu);_ps.set(ox,oy,oz);_sc.set(s,s,s);_m4.compose(_ps,_q,_sc);geo.applyMatrix4(_m4);list.push([geo,col]);return geo;};}
 function mergeGeos(list){let total=0;const arr=list.map(([g,c])=>{const n=g.index?g.toNonIndexed():g;if(!n.attributes.normal)n.computeVertexNormals();total+=n.attributes.position.count;return [n,c];});
   const pos=new Float32Array(total*3),nor=new Float32Array(total*3),col=new Float32Array(total*3);let o=0;const cc=new THREE.Color();
-  for(const [g,c] of arr){const n=g.attributes.position.count;pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);cc.set(c||0);
-    for(let i=0;i<n;i++){col[(o+i)*3]=cc.r;col[(o+i)*3+1]=cc.g;col[(o+i)*3+2]=cc.b;}o+=n;}
+  for(const [g,c] of arr){const n=g.attributes.position.count;pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);cc.set(c||0);const sh=g.attributes.shade;
+    for(let i=0;i<n;i++){const k=sh?sh.getX(i):1;col[(o+i)*3]=cc.r*k;col[(o+i)*3+1]=cc.g*k;col[(o+i)*3+2]=cc.b*k;}o+=n;}
   const m=new THREE.BufferGeometry();m.setAttribute('position',new THREE.BufferAttribute(pos,3));m.setAttribute('normal',new THREE.BufferAttribute(nor,3));m.setAttribute('color',new THREE.BufferAttribute(col,3));
   if(arr.some(([g])=>g.attributes.surf)){const surf=new Float32Array(total*4);let q=0;for(const [g] of arr){if(g.attributes.surf)surf.set(g.attributes.surf.array,q*4);q+=g.attributes.position.count;}m.setAttribute('surf',new THREE.BufferAttribute(surf,4));}
   m.computeBoundingSphere();return m;}
@@ -47,6 +47,38 @@ const TP_CODE=[null,null, /* 0 地形與 1 牆面另有專用的寫法 */
  'float v=texture2D(tpTex,vTpP.xz*tpS).g*0.5+texture2D(tpTex,vTpP.xy*tpS).g*0.5;diffuseColor.rgb*=0.55+0.7*v;','float v=texture2D(tpTex,vTpP.xz*tpS).r;diffuseColor.rgb*=0.3+0.95*v;','float v=texture2D(tpTex,vTpP.xz*tpS).g;diffuseColor.rgb*=0.35+0.9*v;'];
 /* 使用痕跡：深淺不均的光澤，加上底部的塵土 */
 const wetSteel={value:0};
+/* 亮面看得到四周：鎮上是對街的房屋，郊外是樹林和地面，往上才是天空。
+   mirror：x 白天的亮度、y 是不是在鎮上、z 夜裡的燈火；mirrorSun 是太陽方向 */
+const MIRROR={value:new THREE.Vector4(1,0,0,0)},MIRROR_SUN={value:new THREE.Vector3(0,1,0)};
+const MIRROR_GLSL=`
+uniform vec4 mirror;uniform vec3 mirrorSun;
+float mirrorHash(float a){return fract(sin(a*12.9898+4.1)*43758.5453);}
+vec4 seenAround(vec3 R,float blur){
+  float flatLen=max(length(R.xz),0.05),el=R.y/flatLen,az=atan(R.z,R.x)*2.2+3.1,id=floor(az),fr=az-id,town=smoothstep(0.12,0.45,mirror.y);
+  float ridge=0.42+0.34*mirrorHash(id)+0.20*(1.-abs(fr*2.-1.)),tree=0.13+0.07*sin(az*7.3)+0.045*sin(az*22.+1.)+0.025*sin(az*60.);
+  float w0=0.02+0.22*blur,pane=(1.-smoothstep(0.18-w0,0.18+w0,abs(fract(fr*4.)-0.5)))*(1.-smoothstep(0.29-w0,0.29+w0,abs(fract(el*4.2+0.1)-0.5)))*smoothstep(0.02,0.08,el)*(1.-0.8*blur);
+  ridge=mix(ridge,0.62,blur);vec3 wall=mix(mix(vec3(0.46,0.40,0.31),vec3(0.30,0.17,0.12),step(0.5,mirrorHash(id+9.))),vec3(0.36,0.27,0.20),blur);wall=mix(wall,vec3(0.05,0.06,0.075),0.8*pane);
+  vec3 wood=vec3(0.075,0.10,0.045)*(1.+0.45*sin(az*98.)*sin(el*47.)*(1.-blur));
+  float sunny=0.5+0.5*dot(-R.xz/flatLen,normalize(mirrorSun.xz+1e-4));
+  vec3 c=mix(wood,wall,town)*mix(0.32,1.,sunny)*mirror.x;
+  c+=town*pane*step(0.55,mirrorHash(id*3.+floor(fr*4.)+floor(el*4.2+0.1)*7.))*vec3(0.42,0.24,0.105)*mirror.z+town*blur*vec3(0.075,0.042,0.018)*mirror.z;
+  c=mix(c,mix(vec3(0.13,0.13,0.075),vec3(0.17,0.165,0.155),town)*mirror.x*0.8,smoothstep(0.012,-0.03,el));
+  float top=mix(tree,ridge,town),w=0.015+0.16*blur;return vec4(c,1.-smoothstep(top-w,top+w,el));
+}
+`;
+function mirrors(mat,base){
+  const before=mat.onBeforeCompile,key=mat.customProgramCacheKey();
+  mat.onBeforeCompile=sh=>{before.call(mat,sh);sh.uniforms.mirror=MIRROR;sh.uniforms.mirrorSun=MIRROR_SUN;
+    sh.fragmentShader=MIRROR_GLSL+sh.fragmentShader.replace('#include <lights_fragment_maps>',`#include <lights_fragment_maps>
+    #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
+    { float soft=clamp(material.specularRoughness*2.2,0.,1.);vec4 around=seenAround(inverseTransformDirection(reflect(-geometry.viewDir,geometry.normal),viewMatrix),soft);radiance=mix(radiance,around.rgb,around.a*${base.toFixed(2)});
+      #ifdef CLEARCOAT
+        around=seenAround(inverseTransformDirection(reflect(-geometry.viewDir,geometry.clearcoatNormal),viewMatrix),clamp(material.clearcoatRoughness*2.2,0.,1.));clearcoatRadiance=mix(clearcoatRadiance,around.rgb,around.a);
+      #endif
+    }
+    #endif`);};
+  mat.customProgramCacheKey=()=>key+'_mirror';return mat;
+}
 function wear(mat){mat.onBeforeCompile=sh=>{
   sh.uniforms.tpTex={value:OBJ_TEX};
   sh.uniforms.wetSteel=wetSteel;

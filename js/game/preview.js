@@ -2,6 +2,7 @@
 'use strict';
 let previewing=false;
 let photoSite='',autoLight=0.42,photoTime=-1,photoFocus=null;
+let photoStill=true; /* 還是原本取好的景；使用者動過鏡頭就變成 false，背景不再失焦 */
 let capturePending=false,encodingPhoto=false,photoStatusTimer;
 function applyPhotoTime(){
   const preset=TIMES[photoTime];
@@ -106,9 +107,10 @@ function previewSite(site){
   $('tour').querySelector('[data-site="bridge"]').disabled=!bridge;
   $('tour').querySelector('[data-site="canyon"]').disabled=!canyonView;
   $('tour').querySelector('[data-site="city"]').disabled=!cityView;
-  photoFocus=null;
+  const hill=HILL.view;$('tour').querySelector('[data-site="hill"]').disabled=!hill;
+  photoFocus=null;photoStill=true;
   if(site==='town'){
-    const sc=stations[0].sc,p=frameAt(sc+3,36.5),eye=frameAt(sc-29,18.5);
+    const sc=stations[0].sc,p=frameAt(sc+3,36.5),eye=frameAt(sc-37,21);
     photoFocus=new THREE.Vector3(p.x,groundY(p.x,p.z)+3.45,p.z);
     sHead=stations[0].stopS;
     light={yaw:Math.atan2(eye.x-p.x,eye.z-p.z),t:0.364};
@@ -117,6 +119,14 @@ function previewSite(site){
     const {x,z,hd,side,len}=cityView,q=len*0.1; /* 沿著大道看，市政廳廣場在畫面一側 */
     photoFocus=new THREE.Vector3(x+Math.sin(hd)*q+Math.cos(hd)*side*-5,groundY(x,z)+4.5,z+Math.cos(hd)*q-Math.sin(hd)*side*-5);
     sHead=stations[0].stopS;light={yaw:hd+Math.PI,t:0.36};orbitPitch=0.2;orbitDist=len*0.5+12;lens=50;
+  }else if(site==='hill'&&hill){ // 山城：站在月台這一側往山上看，傍晚燈籠剛亮
+    const near=hill.side<0,wide=camera.aspect>1.05,[X0,V0,X1,V1,ey]=hillEye(hill),[ex,ez]=hillAt(hill,X0,V0),[fx,fz]=hillAt(hill,X1,V1);
+    const d=new THREE.Vector3(ex-fx,0,ez-fz);photoFocus=new THREE.Vector3(fx,hill.y+(near?11.5:13),fz);d.y=ey-photoFocus.y;sHead=hill.st.stopS;
+    light={yaw:Math.atan2(d.x,d.z),t:0.738};orbitDist=d.length();orbitPitch=Math.asin(d.y/orbitDist);lens=wide?56:74;
+  }else if(site==='canyon'&&canyonView&&canyonView.town){ // 西部小鎮：火車從鎮前經過
+    const {along,side,dist}=canyonView,p=frameAt(along+4,side*dist*0.66);
+    photoFocus=new THREE.Vector3(p.x,groundY(p.x,p.z)+3.2,p.z);sHead=along-14;
+    light={yaw:p.hd+side*0.24,t:0.37};orbitPitch=0.13;orbitDist=canyonView.town*0.35+18;lens=52;
   }else if(site==='canyon'&&canyonView){
     const {along,side,x,z,h}=canyonView,f=frameAt(along,0);
     sHead=along+vehicles[0].len/2;
@@ -149,9 +159,19 @@ function previewSite(site){
   for(const button of $('tour').querySelectorAll('[data-site]'))
     button.setAttribute('aria-pressed',String(button.dataset.site===site));
   for(const p of smoke)p.s.visible=false;
-  orbitDist*=Math.max(1,1.45/camera.aspect);
+  if(site!=='hill')orbitDist*=Math.max(1,1.45/camera.aspect);
+  if(site==='station'&&orbitDist>22){orbitDist=22;lens=58;} /* 直式畫面改用廣角，再往後退會被對街的屋頂擋住 */
   placeTrain();setView(0);lastZone=-1;
   camera.fov=lens;camera.updateProjectionMatrix(); /* 長鏡頭：遠山顯得更高，車身不變形 */
+}
+/* 開場畫面：站在月台對面拍車頭，讓火車落在選單卡片的左邊，換車時看得到 */
+function titleShot(){
+  const wide=camera.aspect>1.05,half=Math.tan(20*Math.PI/180)*camera.aspect,mark=wide?(1+Math.min(0.9,540/innerWidth))/2*0.88:0;
+  const c=frameAt(sHead+(wide?9:13)+Math.sin(elapsed*0.12)*1.1,wide?-11.5:-8),n=frameAt(sHead-3.5,0);
+  const yaw=Math.atan2(n.x-c.x,n.z-c.z)-Math.atan(mark*half),y=Math.max(terrainH(c.x,c.z)+1.3,c.y+(wide?2.3:3.4));
+  camera.position.set(c.x,y,c.z);camera.lookAt(_v2.set(c.x+Math.sin(yaw)*20,n.y+(wide?2.9:1),c.z+Math.cos(yaw)*20));
+  if(camera.fov!==40){camera.fov=40;camera.updateProjectionMatrix();}
+  camInit=false;
 }
 function leavePreview(){
   previewing=false;clearInput();

@@ -15,11 +15,15 @@ function riverQuery(x,z){RD=1e9;RW=0;if(!rbuckets)return;const ix=Math.floor(x/R
     for(let k=0;k<arr.length;k++){const i=arr[k];const ax=rivX[i]-x,az=rivZ[i]-z;const d=Math.sqrt(ax*ax+az*az)-rivW[i];if(d<bd){bd=d;bi=i;}}}
   if(bi>=0){RW=rivW[bi];RD=bd+RW;}}/* 比的是離岸邊的距離，兩河交會處的地面才會連續 */
 function terrainH(x,z){let h=baseH(x,z);nearest(x,z);TW=0;
-  if(NT_d<45){const i=NT_i,target=TP[i*3+1]-0.75;let W=1-smooth(10,45,NT_d);W*=target>h?(1-BR[i]):(1-TU[i]);TW=W;h+=(target-h)*W;}return h;}
+  if(NT_d<45){const i=NT_i,ty=TP[i*3+1],target=ty-0.75,d=NT_d,u=TUD?TUD[i]:-999;let W=1-smooth(10,45,d);TW=W;
+    if(target>h){W*=1-BR[i];TW=W;h+=(target-h)*W;if(u>=0)h=Math.max(h,ty+8.7-Math.max(0,d-8)*0.85);}
+    else{const c=h+(target-h)*W;if(u<-20)h=c;else{h=portalLand(h,c,ty,u,d);if(u>=0)TW=0;}}}return h;}
 function sampleTrack(s,out){s=((s%L)+L)%L;const f=s/L*Ns;const fi=Math.floor(f);const i=fi%Ns,j=(i+1)%Ns,t=f-fi;
   out.p.set(lerp(TP[i*3],TP[j*3],t),lerp(TP[i*3+1],TP[j*3+1],t),lerp(TP[i*3+2],TP[j*3+2],t));
   out.t.set(lerp(TT[i*3],TT[j*3],t),lerp(TT[i*3+1],TT[j*3+1],t),lerp(TT[i*3+2],TT[j*3+2],t)).normalize();return out;}
 const mkS=()=>({p:new THREE.Vector3(),t:new THREE.Vector3()});
+/* 剛查過 nearest(x, z) 之後呼叫：在鐵道的哪一側。1 是蓋站房的那一側 */
+const trackSide=(x,z)=>(x-TP[NT_i*3])*-TT[NT_i*3+2]+(z-TP[NT_i*3+2])*TT[NT_i*3]>0?1:-1;
 const idxOf=s=>((Math.floor((((s%L)+L)%L)/L*Ns))%Ns+Ns)%Ns;
 const SF=mkS();
 function frameAt(s,off){sampleTrack(s,SF);const hl=Math.hypot(SF.t.x,SF.t.z)||1;const tx=SF.t.x/hl,tz=SF.t.z/hl;const sx=-tz,sz=tx;

@@ -164,3 +164,4 @@ function agedFinish(base,engine){
 }
 const enginePaint=agedFinish(trainPaint,true),engineMetal=agedFinish(trainMetal,true);
 const coachPaint=agedFinish(trainPaint,false),coachMetal=agedFinish(trainMetal,false);
+for(const m of [enginePaint,engineMetal,coachPaint,coachMetal])mirrors(m,0.75);

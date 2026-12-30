@@ -1,7 +1,7 @@
 /* 街道：路面、標線、標誌、號誌與街上的設施，以及「這裡能不能長草」的小鎮地圖 */
 'use strict';
 
-/* ---------- 小鎮地圖：1 公尺一格。1 是房子或鋪面，不長草 ---------- */
+/* ---------- 小鎮地圖：1 公尺一格。1 是鋪面、3 是房子，不長草；2 是院子，只長草 ---------- */
 const TOWN_MAP = { n: 900, c: null, x: 0, z: 0 };
 function resetTownMap(x, z) { TOWN_MAP.c = new Uint8Array(TOWN_MAP.n ** 2); TOWN_MAP.x = x - TOWN_MAP.n / 2; TOWN_MAP.z = z - TOWN_MAP.n / 2; }
 function townSpot(x, z) {
@@ -9,11 +9,11 @@ function townSpot(x, z) {
   const i = Math.floor(x - M.x), j = Math.floor(z - M.z); return i < 0 || j < 0 || i >= M.n || j >= M.n ? 0 : M.c[j * M.n + i];
 }
 /* 把一塊轉了 ry 的長方形記到地圖上；hw、hd 是半寬與半深 */
-function blockGround(x, z, ry, hw, hd) {
+function blockGround(x, z, ry, hw, hd, as) {
   const M = TOWN_MAP, c = Math.cos(ry), s = Math.sin(ry), r = Math.ceil(Math.hypot(hw, hd)); if (!M.c) return;
   for (let j = -r; j <= r; j++) for (let i = -r; i <= r; i++) {
     const X = Math.floor(x + i - M.x), Z = Math.floor(z + j - M.z), dx = X + 0.5 + M.x - x, dz = Z + 0.5 + M.z - z; if (X < 0 || Z < 0 || X >= M.n || Z >= M.n) continue;
-    if (Math.abs(dx * c - dz * s) <= hw && Math.abs(dx * s + dz * c) <= hd) M.c[Z * M.n + X] = 1;
+    if (Math.abs(dx * c - dz * s) <= hw && Math.abs(dx * s + dz * c) <= hd) M.c[Z * M.n + X] = as || 1;
   }
 }
 
@@ -37,6 +37,8 @@ class Street {
     const k = width ? clamp((o - R[j].o) / width, 0, 1) : 0, A = this.P[i], B = this.P[i + 1];
     return [0, 1, 2].map(e => lerp(lerp(A[j][e], A[j + 1][e], k), lerp(B[j][e], B[j + 1][e], k), t));
   }
+  /* 把一部分路面壓低，接到別條路。k(q) 是 0–1 */
+  sink(k) { this.P.forEach((row, i) => { const t = k(this.q0 + this.step * i); if (t > 0) row.forEach((p, j) => { if (this.rows[j].y > 0) p[1] -= t * (this.rows[j].y + 0.02); }); }); return this; }
   /* 往 o 變大的方向看的角度 */
   across(q) { const f = frameAt(this.sc + q, 0); return Math.atan2(f.sx * this.side, f.sz * this.side); }
   build(list) {
@@ -224,6 +226,16 @@ const PROPS = (() => {
   const manhole = make((S) => { S(I, lathe([[0, 0.004], [0.30, 0.004], [0.30, 0.012], [0.33, 0.012], [0.35, 0]], 32), 0x3a3d3e); for (let r = 0.07; r < 0.3; r += 0.06) S(I, new THREE.TorusGeometry(r, 0.009, 4, 28).rotateX(Math.PI / 2), 0x4a4e50, 0, 0.006, 0); for (let i = 0; i < 8; i++) S(I, Bx(0.27, 0.012, 0.014), 0x4a4e50, Math.cos(i * 0.785) * 0.15, 0.006, Math.sin(i * 0.785) * 0.15, 0, -i * 0.785, 0); });
   const drain = make((S) => { S(I, Bx(0.62, 0.016, 0.36), 0x17191a, 0, 0, 0); for (let i = 0; i < 9; i++) S(I, Bx(0.022, 0.02, 0.34), 0x4d5254, -0.27 + i * 0.0675, 0.008, 0); for (const s of [-1, 1]) { S(I, Bx(0.66, 0.022, 0.03), 0x4d5254, 0, 0.008, s * 0.17); S(I, Bx(0.03, 0.022, 0.36), 0x4d5254, s * 0.315, 0.008, 0); } });
   const picket = make((S) => { for (let i = 0; i < 12; i++) { const x = -0.92 + i * 0.167; S(P, plate([[-0.04, 0.05], [0.04, 0.05], [0.04, 0.8], [0, 0.88], [-0.04, 0.8]], [], 0.02), white, x, 0, 0); } for (const y of [0.24, 0.64]) S(P, Bx(2, 0.06, 0.03), white, 0, y, -0.026); S(P, RB(0.09, 1.0, 0.09, 0.012), white, -1, 0.48, -0.02); });
+  const picketFar = make((S) => { for (let i = 0; i < 12; i++) { const x = -0.92 + i * 0.167; for (const s of [-1, 1]) S(P, rawGeo([[-0.04, 0.05], [0.04, 0.05], [0.04, 0.8], [-0.04, 0.05], [0.04, 0.8], [-0.04, 0.8]].flatMap(([u, v]) => [x + u * s, v, 0.009 * s])), white); } for (const y of [0.24, 0.64]) S(P, new THREE.BoxGeometry(2, 0.05, 0.028), white, 0, y, -0.026); });
+  const board = make((S) => { for (let i = 0; i < 13; i++) { const x = -0.923 + i * 0.1538, h = 1.62 + 0.02 * Math.sin(i * 5.1); S(W, plate([[-0.072, 0.05], [0.072, 0.05], [0.072, h - 0.05], [0.04, h], [-0.04, h], [-0.072, h - 0.05]], [], 0.022), white, x, 0, 0); } for (const y of [0.32, 1.32]) S(W, RB(2, 0.09, 0.045, 0.01), white, 0, y, -0.034); S(W, RB(0.11, 1.78, 0.11, 0.015), white, -1, 0.88, -0.03); S(W, RB(0.15, 0.03, 0.15, 0.008), white, -1, 1.78, -0.03); });
+  const boardFar = make((S) => { S(W, new THREE.BoxGeometry(2, 1.54, 0.016), white, 0, 0.82, 0); S(W, new THREE.BoxGeometry(0.1, 1.74, 0.1), white, -1, 0.87, -0.03); });
+  const rail = make((S) => { const r = mulberry32(31); S(W, limb([-1, -0.2, 0], [-1, 1.24, 0], 0.075, 0.062, 7), 0x7a6248); for (const y of [0.38, 0.74, 1.08]) S(W, limb([-1.12, y + (r() - 0.5) * 0.06, 0.05], [1.12, y + (r() - 0.5) * 0.06, 0.05], 0.052, 0.044, 6), 0x8f7656); });
+  const gate = make((S) => { for (const x of [-0.6, 0.6]) { S(W, RB(0.11, 1.2, 0.11, 0.012), white, x, 0.58, 0); S(P, lathe([[0.075, 0], [0.075, 0.03], [0.03, 0.05], [0.055, 0.1], [0, 0.15]], 10), white, x, 1.18, 0); } for (let i = 0; i < 6; i++) S(W, plate([[-0.04, 0.1], [0.04, 0.1], [0.04, 0.88 - Math.abs(i - 2.5) * 0.04], [-0.04, 0.88 - Math.abs(i - 2.5) * 0.04]], [], 0.02), white, -0.43 + i * 0.172, 0, 0.02); for (const y of [0.26, 0.7]) S(W, Bx(1.06, 0.07, 0.03), white, 0, y, -0.005); S(W, limb([-0.48, 0.26, -0.01], [0.48, 0.7, -0.01], 0.022), white); S(I, Bx(0.05, 0.1, 0.05), 0x2a2a2a, 0.46, 0.72, 0.04); });
+  /* 後院的東西：柴堆、露臺的磚、曬太陽的躺椅、烤肉架 */
+  const logs = make((S) => { const r = mulberry32(19); for (let j = 0; j < 5; j++) for (let i = 0; i < 9 - (j % 2); i++) { const x = -0.8 + i * 0.2 + (j % 2) * 0.1, y = 0.17 + j * 0.175, R = 0.085 + r() * 0.012; S(W, CyZ(R, R, 0.5, 9), 0x6b5238, x, y, 0); for (const s of [-1, 1]) S(W, CyZ(R * 0.86, R * 0.86, 0.012, 9), 0xc09a68, x, y, s * 0.252); } for (const s of [-1, 1]) { S(W, RB(0.07, 1.25, 0.07, 0.01), 0x5a4632, s * 0.98, 0.6, 0.2); S(W, RB(0.07, 1.15, 0.07, 0.01), 0x5a4632, s * 0.98, 0.55, -0.2); } S(SK.board, Bx(2.3, 0.04, 0.8), 0x6b5a48, 0, 1.24, 0, 0.1); });
+  const patio = make((S) => { const r = mulberry32(23); for (let i = 0; i < 6; i++) for (let j = 0; j < 4; j++) S(SK.flag, RB(0.57, 0.1, 0.57, 0.015), [0xa59c8b, 0xb1a796, 0x9a9180][Math.floor(r() * 3)], -1.5 + i * 0.6, 0.02 + r() * 0.012, -0.9 + j * 0.6); });
+  const lounger = make((S) => { for (const s of [-1, 1]) { S(W, RB(0.05, 0.05, 1.25, 0.01), 0x8a6040, s * 0.3, 0.34, 0.25); for (const z of [-0.3, 0.8]) S(W, RB(0.05, 0.34, 0.05, 0.01), 0x8a6040, s * 0.3, 0.17, z); S(W, limb([s * 0.3, 0.34, -0.34], [s * 0.3, 0.86, -0.86], 0.026), 0x8a6040); } S(P, RB(0.58, 0.07, 1.2, 0.03), 0xd9cfb8, 0, 0.4, 0.27); S(P, RB(0.58, 0.07, 0.78, 0.03), 0xd9cfb8, 0, 0.67, -0.58, 0.78); });
+  const grill = make((S) => { S(I, lathe([[0, 0.62], [0.2, 0.66], [0.29, 0.8], [0.3, 0.88], [0.27, 1.02], [0.14, 1.13], [0, 1.15]], 20), 0x1f2224); for (let i = 0; i < 3; i++) { const a = i * 2.094; S(I, limb([Math.sin(a) * 0.14, 0.7, Math.cos(a) * 0.14], [Math.sin(a) * 0.32, 0, Math.cos(a) * 0.32], 0.014), 0x8d9294); } S(I, new THREE.TorusGeometry(0.3, 0.012, 6, 24).rotateX(Math.PI / 2), 0x8d9294, 0, 0.88, 0); S(W, Bx(0.16, 0.03, 0.03), 0x6b4a32, 0, 1.17, 0); });
   const hedge = make((S) => { const r = mulberry32(5), p = [[], [], []]; S(L, RB(1.86, 0.74, 0.42, 0.12), 0x2c4a22, 0, 0.42, 0); for (let i = 0; i < 1150; i++) { const f = r(), end = f > 0.93, x = end ? (r() < 0.5 ? -0.98 : 0.98) : (r() - 0.5) * 2.0, s = r() < 0.5 ? -1 : 1, y = f < 0.3 ? 0.86 : 0.06 + r() * 0.8, z = f < 0.3 || end ? (r() - 0.5) * 0.54 : s * 0.265, u = 0.05 + r() * 0.035, a = r() * 6.28, o = [x, y, z + (r() - 0.5) * 0.05], t = p[Math.floor(r() * 3)]; const e = [Math.cos(a) * u, Math.sin(a) * u * 0.8 + 0.02, (f < 0.3 ? Math.sin(a * 2) : s * 0.6) * u]; const w = [-e[1] * 0.45, e[0] * 0.45, 0.01]; for (const v of [[0, 0, 0], [e[0] * 0.5 + w[0], e[1] * 0.5 + w[1], e[2] * 0.5], e, [0, 0, 0], e, [e[0] * 0.5 - w[0], e[1] * 0.5 - w[1], e[2] * 0.5]]) t.push(o[0] + v[0], o[1] + v[1], o[2] + v[2]); } p.forEach((t, i) => { const back = []; for (let k = 0; k < t.length; k += 9) back.push(...t.slice(k, k + 3), ...t.slice(k + 6, k + 9), ...t.slice(k + 3, k + 6)); const N = []; for (let k = 0; k < (t.length + back.length) / 3; k++) N.push(0, 0.9, (t[k * 3 + 2] || 0) > 0 ? 0.4 : -0.4); S(L, rawGeo(t.concat(back), N), [0x2f5126, 0x3a6130, 0x466f36][i]); }); });
   const hedgeFar = make((S) => { S(L, RB(1.98, 0.84, 0.53, 0.14), 0x35582b, 0, 0.44, 0); });
   const veg = kind => make((S, A) => { S(L, RB(1.1, 0.16, 2.2, 0.05), 0x4a3626, 0, 0.05, 0); for (const s of [-1, 1]) { S(W, RB(0.05, 0.18, 2.3, 0.01), 0x7a5a3c, s * 0.58, 0.08, 0); S(W, RB(1.2, 0.18, 0.05, 0.01), 0x7a5a3c, 0, 0.08, s * 1.13); } const r = mulberry32(kind + 11);
@@ -232,16 +244,22 @@ const PROPS = (() => {
   const laundry = make((S) => { for (const s of [-1, 1]) { S(W, Cy(0.035, 0.04, 2.0, 8), 0x7a5636, s * 1.9, 1.0, 0); S(W, Bx(0.05, 0.05, 0.7), 0x7a5636, s * 1.9, 1.92, 0); } for (const z of [-0.28, 0.28]) S(I, Bx(3.8, 0.008, 0.008), 0xd9d4c4, 0, 1.9, z); const cl = [[0.7, 0.8, 0xd9dde0], [0.42, 0.52, 0x5b7a9a], [0.5, 0.62, 0xc98a7a], [0.32, 0.44, 0xe6dfc8], [0.55, 0.9, 0xb9c4ae]], r = mulberry32(8); for (const z of [-0.28, 0.28]) { let x = -1.7; for (let i = 0; i < 5; i++) { const [w, h, c] = cl[Math.floor(r() * 5)]; if (x + w > 1.75) break; const g = new THREE.PlaneGeometry(w, h, 5, 3), p = g.attributes.position; for (let k = 0; k < p.count; k++) p.setZ(k, Math.sin(p.getX(k) * 14 + i) * 0.03 * (0.5 - p.getY(k) / h)); g.computeVertexNormals(); const b = g.clone(); b.scale(-1, 1, 1); b.index.array.reverse(); b.scale(-1, 1, 1); b.computeVertexNormals(); S(L, g, c, x + w / 2, 1.89 - h / 2, z); S(L, b, c, x + w / 2, 1.89 - h / 2, z); x += w + 0.12; } } });
   const swing = make((S) => { for (const s of [-1, 1]) { S(W, limb([s * 1.3, 0, 0.75], [s * 1.2, 2.2, 0], 0.045), 0x8a5a36); S(W, limb([s * 1.3, 0, -0.75], [s * 1.2, 2.2, 0], 0.045), 0x8a5a36); } S(W, limb([-1.3, 2.2, 0], [1.3, 2.2, 0], 0.045), 0x8a5a36); for (const x of [-0.45, 0.45]) { for (const q of [-0.2, 0.2]) S(I, Bx(0.012, 1.7, 0.012), 0xb9b09a, x + q, 1.35, 0); S(P, RB(0.46, 0.035, 0.2, 0.01), x < 0 ? 0xb23a2c : 0x31506e, x, 0.5, 0); } });
   const advert = make((S) => { S(SK.stone, lathe([[0, 0], [0.7, 0], [0.7, 0.22], [0.62, 0.3], [0.62, 0.32]], 28), 0x9a948a); S(P, Cy(0.58, 0.58, 2.3, 28), 0xd9d0ba, 0, 1.45, 0); S(P, lathe([[0.58, 0], [0.72, 0.03], [0.74, 0.12], [0.6, 0.2], [0.5, 0.42], [0.25, 0.62], [0.06, 0.7], [0.04, 0.9], [0, 0.95]], 28), 0x2f4f3f, 0, 2.58, 0); const art = [[0xc8573a, 0xe9b872], [0x3f7f86, 0xe6dcc4], [0x7c9a5a, 0xf0e2b8], [0x4a3a58, 0xd9a63a], [0xa23b30, 0xf4ead0], [0x31506e, 0xc9d4d0]]; art.forEach(([a, b], i) => { for (const [y, w, h, c, d] of [[1.55, 0.82, 1.2, a, 0], [1.75, 0.6, 0.5, b, 0.006], [1.2, 0.62, 0.09, b, 0.006], [1.06, 0.42, 0.05, b, 0.006]]) { const g = Cy(0.584 + d, 0.584 + d, h, 5, true, i * 1.047, w); S(P, g, c, 0, y + (i % 2) * 0.12, 0); } }); });
-  return { bike, potA: pot([0xc93f56, 0xf0e2d0]), potB: pot([0xd9a63a, 0x8a6bb0]), planter, cafe, bin, bollard, postbox, booth, hydrant, cabinet, manhole, drain, picket, hedge, hedgeFar, veg0: veg(0), veg1: veg(1), veg2: veg(2), shed, laundry, swing, advert };
+  return { bike, potA: pot([0xc93f56, 0xf0e2d0]), potB: pot([0xd9a63a, 0x8a6bb0]), planter, cafe, bin, bollard, postbox, booth, hydrant, cabinet, manhole, drain, picket, picketFar, board, boardFar, rail, gate, logs, patio, lounger, grill, hedge, hedgeFar, veg0: veg(0), veg1: veg(1), veg2: veg(2), shed, laundry, swing, advert };
 })();
-const PROP_NEAR = /^(bike|pot.|veg.|bin|hydrant|drain|manhole)$/;
+const PROP_NEAR = /^(bike|pot.|veg.|bin|hydrant|drain|manhole|gate|logs|patio|lounger|grill)$/, PROP_BOTH = /^(picket|board)$/;
 /* 把小東西收集起來一次畫；put(名稱, 位置, 轉向, 大小, 顏色) */
 class PropBag {
   constructor() { this.m = {}; }
   put(k, p, ry, s, col) { dummy.position.set(p[0], p[1], p[2]); dummy.rotation.set(0, ry || 0, 0); dummy.scale.setScalar(s || 1); dummy.updateMatrix(); (this.m[k] = this.m[k] || []).push([dummy.matrix.clone(), col === undefined ? 0xffffff : col]); }
+  /* 從 p 到 q 的一排圍籬。每片 2 公尺，長度跟著縮放，順著地面傾斜 */
+  span(k, p, q, col) {
+    const n = Math.max(1, Math.round(Math.hypot(q[0] - p[0], q[2] - p[2]) / 2)), on = t => { const x = lerp(p[0], q[0], t), z = lerp(p[2], q[2], t); return [x, Math.max(terrainH(x, z), groundY(x, z)), z]; };
+    for (let i = 0; i < n; i++) { const a = on(i / n), b = on((i + 1) / n), l = Math.hypot(b[0] - a[0], b[2] - a[2]); if (l < 0.05) continue; dummy.position.set((a[0] + b[0]) / 2, (a[1] + b[1]) / 2 - 0.02, (a[2] + b[2]) / 2); dummy.rotation.set(0, Math.atan2(a[2] - b[2], b[0] - a[0]), Math.atan2(b[1] - a[1], l), 'YXZ'); dummy.scale.set(l / 2, 1, 1); dummy.updateMatrix(); dummy.rotation.order = 'XYZ'; (this.m[k] = this.m[k] || []).push([dummy.matrix.clone(), col === undefined ? 0xffffff : col]); }
+  }
   /* 小東西拉遠就不畫，樹籬換成簡單模型。far 是其他東西的距離，不給就一直畫 */
   flush(far) {
     for (const k in this.m) {
+      if (PROP_BOTH.test(k)) { const near = []; flushIM(this.m[k], PROPS[k + 'Far'], vcMat, true, null, 170); flushIM(this.m[k], PROPS[k], vcMat, false, null, 45, near); for (const m of near) { const b = m.geometry.boundingSphere; TOWN_LOD.push([b.center, m, 36 + b.radius]); } continue; }
       const low = PROPS[k + 'Far'], made = [], plain = [], cell = k === 'lamp' ? 90 : low ? 45 : 130, lim = k === 'lamp' ? 26 : low ? 34 : PROP_NEAR.test(k) ? 80 : far; flushIM(this.m[k], PROPS[k], vcMat, true, null, cell, made); if (low) flushIM(this.m[k], low, vcMat, true, null, cell, plain);
       if (lim) made.forEach((m, i) => { const b = m.geometry.boundingSphere; TOWN_LOD.push([b.center, m, lim + b.radius, plain[i]]); });
     }

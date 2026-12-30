@@ -57,10 +57,10 @@ function bellowsMesh() {
   return m;
 }
 const bellowsMat = keep(trainMatte.clone());
-bellowsMat.side = THREE.DoubleSide; bellowsMat.envMapIntensity = 1.1; wear(bellowsMat); bellowsMat.customProgramCacheKey = () => 'bellows';
+bellowsMat.side = THREE.DoubleSide; bellowsMat.envMapIntensity = 1.1; wear(bellowsMat); bellowsMat.customProgramCacheKey = () => 'bellows'; shadeInTunnel(bellowsMat, 0.14);
 
 /* a：前車車尾的 z；b：後車車頭的 z；len：建模時的長度 */
-const couplings = [];
+let couplings = [];
 function addCoupling(front, rear, a, b, len, build) {
   const g = new THREE.Group(), k = trainKit(g); build(k, len / 2); k.done(); scene.add(g);
   const c = { g, front: front.g, rear: rear.g, a, b, len, bellows: null }; couplings.push(c); return c;
@@ -106,7 +106,7 @@ function placeCouplings() {
     const m = c.bellows, p = m.geometry.attributes.position, prof = m.userData.profile, n = prof[0].length, rings = FOLDS * 2 + 1;
     m.position.copy(c.g.position); m.quaternion.copy(c.g.quaternion); m.updateMatrixWorld(true);
     cpInv.copy(m.matrixWorld).invert();
-    cpA.set(0, 0, c.a - 0.33).applyMatrix4(c.front.matrixWorld); cpB.set(0, 0, c.b + 0.33).applyMatrix4(c.rear.matrixWorld);
+    const lip = c.lip === undefined ? 0.33 : c.lip; cpA.set(0, 0, c.a - lip).applyMatrix4(c.front.matrixWorld); cpB.set(0, 0, c.b + lip).applyMatrix4(c.rear.matrixWorld);
     for (let r = 0; r < rings; r++) {
       const u = r / (rings - 1), row = prof[r % 2];
       cpQ.copy(c.front.quaternion).slerp(c.rear.quaternion, u); cpP.lerpVectors(cpA, cpB, u);

@@ -156,22 +156,23 @@ const TAXI_YELLOW = 0xd99a14;
 const CAR_COLORS = [0xcfcfc9, 0xcfcfc9, 0x7f8588, 0x7f8588, 0x3f4346, 0x1c1e21, 0x1c1e21, 0x23395c, 0x3d6286, 0x8c1f1c, 0x31473c, 0xb9ad94, 0x5c2a2e, 0x7b9296];
 /* 車漆：亮光漆底下有細小的金屬片，車身下緣帶一點灰塵 */
 const carPaint = (() => {
-  const m = keep(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.5, metalness: 0.22, envMapIntensity: 0.6, clearcoat: 0.8, clearcoatRoughness: 0.05 }));
+  const m = keep(new THREE.MeshPhysicalMaterial({ vertexColors: true, roughness: 0.42, metalness: 0.32, envMapIntensity: 0.85, clearcoat: 1, clearcoatRoughness: 0.03 }));
   m.onBeforeCompile = sh => {
     sh.uniforms.dustTex = { value: OBJ_TEX }; sh.vertexShader = 'varying vec3 vCarP;\n' + sh.vertexShader.replace('#include <begin_vertex>', '#include <begin_vertex>\nvCarP = position;');
     sh.fragmentShader = 'uniform sampler2D dustTex; varying vec3 vCarP;\n' + sh.fragmentShader.replace('#include <color_fragment>', `#include <color_fragment>
       float grime = texture2D(dustTex, vec2(vCarP.z * 0.35 + vCarP.x, vCarP.y * 0.8)).g; float dust = smoothstep(0.62, 0.18, vCarP.y + (grime - 0.5) * 0.35) * 0.55;
+      float tilt = abs(dot(normalize(vNormal), normalize(vViewPosition))); diffuseColor.rgb *= mix(0.62, 1.12, tilt * tilt);
       diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.30, 0.27, 0.22), dust);`).replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = mix(roughnessFactor, 0.9, dust);').replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor *= 1.0 - dust;');
-  }; m.customProgramCacheKey = () => 'carpaint'; return m;
+  }; m.customProgramCacheKey = () => 'carpaint'; return mirrors(m, 0.7);
 })();
 const carDull = keep(new STD({ vertexColors: true, roughness: 0.7, metalness: 0.0, envMapIntensity: 0.5 }));
-const carChrome = keep(new STD({ vertexColors: true, roughness: 0.2, metalness: 0.95, envMapIntensity: 1.2 }));
+const carChrome = mirrors(keep(new STD({ vertexColors: true, roughness: 0.16, metalness: 0.95, envMapIntensity: 1.2 })), 0.8);
 const carHead = keep(TM({ vertexColors: true, emissive: 0xffe6b8, emissiveIntensity: 0.1, roughness: 0.08, envMapIntensity: 1.4 }));
 /* 玻璃：透明，但反光的地方不透明 */
 const carGlass = (() => {
-  const m = keep(new STD({ color: 0x0a0f10, transparent: true, opacity: 0.5, depthWrite: false, roughness: 0.04, metalness: 0, envMapIntensity: 0.75 }));
+  const m = keep(new STD({ color: 0x0a0f10, transparent: true, opacity: 0.5, depthWrite: false, roughness: 0.04, metalness: 0, envMapIntensity: 1.0 }));
   m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('gl_FragColor = vec4( outgoingLight, diffuseColor.a );', 'vec3 shine = reflectedLight.directSpecular + reflectedLight.indirectSpecular; float solid = mix(diffuseColor.a, 1.0, clamp(max(shine.r, max(shine.g, shine.b)), 0.0, 1.0)); gl_FragColor = vec4((shine + (outgoingLight - shine) * diffuseColor.a) / max(solid, 0.01), solid);'); };
-  m.customProgramCacheKey = () => 'carglass'; return m;
+  m.customProgramCacheKey = () => 'carglass'; return mirrors(m, 1);
 })();
 const carTail = (() => {
   const m = keep(new STD({ vertexColors: true, roughness: 0.12, envMapIntensity: 1.0 })); m.onBeforeCompile = sh => { sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', '#include <emissivemap_fragment>\ntotalEmissiveRadiance += vColor * (0.10 + max(vColor.r - 0.45, 0.0) * 1.3);'); };

@@ -25,7 +25,7 @@ function frameBody(now){let dt=(now-last)/1000;last=now;dt=clamp(dt,0,0.05);elap
   let T=throttle,Bk=0;
   if(previewing){T=0;Bk=1;}else if(auto){
     if(up)cruise=clamp(cruise+dt*4,5,28);if(dn)cruise=clamp(cruise-dt*4,5,28);
-    if(dwell>0){if(started)dwell-=dt;T=0;Bk=1;if(dwell<=0){lastServed=curStop;departS=sHead;curStop=null;const ns=nextStation();if(started)whistle();toast('🚂 發車！下一站：'+ns.st.name+'站',3);for(let i=0;i<8;i++)setTimeout(()=>puff(1.4),i*80);}}
+    if(dwell>0){if(started)dwell-=dt;T=0;Bk=1;if(dwell<=0){lastServed=curStop;departS=sHead;curStop=null;const ns=nextStation();if(started)whistle();toast(TRAINS[train.id].icon+' 發車！下一站：'+ns.st.name+'站',3);for(let i=0;i<8;i++)setTimeout(()=>puff(1.4),i*80);}}
     else{const ns=nextStation();const rem=ns.d;let vdes=cruise;
       if(rem<600&&!ns.st.announced){ns.st.announced=true;toast('🔔 即將抵達 '+ns.st.name+'站',3);}
       const vStop=Math.sqrt(2*0.6*Math.max(0,rem-0.3));vdes=Math.min(vdes,Math.max(vStop,rem>0.5?1.0:0));if(rem<0.5)vdes=0;
@@ -47,25 +47,22 @@ function frameBody(now){let dt=(now-last)/1000;last=now;dt=clamp(dt,0,0.05);elap
   /* climb：陡坡（約 21% 以上）依動力補足爬坡力，避免卡在半路 */
   const grade=SH.t.y,climb=T*Math.max(0,grade*4.5-0.95);let acc=T*1.25+climb-Bk*2.6-0.012*speed-0.0011*speed*speed-grade*4.5;if(speed<0.01&&acc<0)acc=0;
   speed=started?Math.max(0,speed+acc*dt):0;const ds=speed*dt;sHead+=ds;placeTrain();
-  cabNeedles[0].rotation.z=-2.35+4.7*brakeAmt;
-  cabNeedles[1].rotation.z=-2.35+4.7*throttle;
-  cabNeedles[2].rotation.z=-2.35+4.7*Math.min(1,speed*3.6/120);
-  for(const w of wheels)w.g.rotation.x+=ds/w.r;driverAng+=ds/0.85;
+  [brakeAmt,throttle,Math.min(1,speed*3.6/120)].forEach((v,i)=>{if(cabNeedles[i])cabNeedles[i].rotation.z=-2.35+4.7*v;});
+  for(const w of wheels)w.g.rotation.x+=ds/w.r*(w.dir||1);driverAng+=ds/0.85;
   for(const R of rodSet){const th=driverAng+R.ph;const py=0.85+0.32*Math.cos(th),pz=0.95+0.32*Math.sin(th);R.coupling.position.set(R.x,py,pz);
     const yc=1.05,dy=yc-py,zc=pz+Math.sqrt(2.1*2.1-dy*dy);R.main.position.set(R.x2,(py+yc)/2,(pz+zc)/2);R.main.rotation.x=-Math.atan2(yc-py,zc-pz);
     R.cross.position.set(R.x2,yc,zc);const pl=Math.max(3.42-zc,0.02);R.piston.position.set(R.x2,yc,zc+pl/2);R.piston.scale.z=pl;}
   const hi=idxOf(sHead);locoTun=TUL[hi];const onBridge=BR[hi]>0.5;
   const prevPh=chuffPhase;chuffPhase+=ds/(2*Math.PI*0.85)*2;
-  if(Math.floor(chuffPhase)!==Math.floor(prevPh)&&speed>0.3){const strength=0.25+T;chuff((0.04+0.22*T*Math.min(1,0.5+speed/12))*(1+locoTun*0.8));puff(strength);if(T>0.3)puff(strength);if(speed<5&&T>0.2)steamCyl();}
-  if(speed<0.3){
-    idleSteam(dt);
-  }
+  if(train.kind==='steam'&&Math.floor(chuffPhase)!==Math.floor(prevPh)&&speed>0.3){const strength=0.25+T;chuff((0.04+0.22*T*Math.min(1,0.5+speed/12))*(1+locoTun*0.8));puff(strength);if(T>0.3)puff(strength);if(speed<5&&T>0.2)steamCyl();}
+  if(train.kind==='steam'){if(speed<0.3)idleSteam(dt);}else if(train.kind==='diesel')exhaust(dt);
+  updMotor(dt);
   if(ac){for(let k=0;k<axleOffsets.length;k++){const j=Math.floor((sHead-axleOffsets[k])/18);if(j!==lastJoint[k]){lastJoint[k]=j;if(speed>1)clack((0.05+Math.min(0.12,speed/200))*(view===2?1.4:1)*(1+locoTun*0.6),BR[idxOf(sHead-axleOffsets[k])]>0.5);}}
     const wv=muted?0:clamp(0.015+speed/28*0.14,0,0.2)*(view===1?1.5:1)*(1+locoTun*1.5);windG.gain.setTargetAtTime(wv,ac.currentTime,0.3);rainG.gain.setTargetAtTime(muted?0:rainAmt*0.22*(1-camTun),ac.currentTime,0.5);
     birdT-=dt;if(birdT<0){birdT=3+Math.random()*8;if(dayF>0.6&&rainAmt<0.2&&locoTun<0.2)chirp();}}
   /* crossings */
   bellT-=dt;let ringing=false;
-  for(const cr of crossings){let dc=(((cr.s-sHead)%L)+L)%L;if(dc>L/2)dc-=L;const active=dc<150&&dc>-TRAIN_LEN-6;cr.active=active;cr.down=clamp(cr.down+(active?dt:-dt)*0.6,0,1);const e=cr.down*cr.down*(3-2*cr.down);
+  for(const cr of crossings){let dc=(((cr.s-sHead)%L)+L)%L;if(dc>L/2)dc-=L;const active=dc<cr.reach&&dc>-TRAIN_LEN-6;cr.active=active;cr.down=clamp(cr.down+(active?dt:-dt)*0.6,0,1);const e=cr.down*cr.down*(3-2*cr.down);
     for(const a of cr.arms)a.arm.rotation.x=a.s*(Math.PI/2)*0.97*(1-e);const fl=active?(Math.floor(elapsed*2.4)%2):-1;cr.lamps.forEach((m,i)=>m.emissiveIntensity=fl<0?0:((i%2)===fl?1.6:0.05));
     if(active&&Math.hypot(camera.position.x-cr.x,camera.position.z-cr.z)<260)ringing=true;}
   if(ringing&&bellT<0){bellT=0.42;bell(0.05);}
@@ -80,29 +77,27 @@ function frameBody(now){let dt=(now-last)/1000;last=now;dt=clamp(dt,0,0.05);elap
 
   /* camera */
   const lp=loco.position;const hd=Math.atan2(_dir.x,_dir.z);
+  if(panBack&&camPan.multiplyScalar(Math.exp(-dt*6)).lengthSq()<1e-4)clearPan();
   if(previewing&&photoFocus){
-    const r=orbitDist*Math.cos(orbitPitch);
-    camera.position.set(photoFocus.x+r*Math.sin(orbitYaw),photoFocus.y+orbitDist*Math.sin(orbitPitch),photoFocus.z+r*Math.cos(orbitYaw));
+    const r=orbitDist*Math.cos(orbitPitch),at=panned(_v2.copy(photoFocus),0);
+    camera.position.set(at.x+r*Math.sin(orbitYaw),at.y+orbitDist*Math.sin(orbitPitch),at.z+r*Math.cos(orbitYaw));
     camera.position.y=Math.max(camera.position.y,groundY(camera.position.x,camera.position.z)+1.65);
-    camera.lookAt(photoFocus);
+    camera.lookAt(at);
   }else if(view===0||view===3){
-    if(locoTun>0.45){const f=frameAt(sHead+17,0.6);_v.set(f.x,f.y+3.3,f.z);if(!camInit){camPos.copy(_v);camLook.copy(lp);camInit=true;}camPos.lerp(_v,1-Math.exp(-dt*5));camLook.lerp(_v2.set(lp.x,lp.y+2.6,lp.z),1-Math.exp(-dt*8));camera.position.copy(camPos);camera.lookAt(camLook);cine.s=-1e9;}
-    else if(view===0){const tgt=_v2.set(lp.x,lp.y+2.35,lp.z);if(!camInit)camHd=hd;let dh=hd-camHd;dh=Math.atan2(Math.sin(dh),Math.cos(dh));camHd+=dh*(1-Math.exp(-dt*2.2));const y=camHd+orbitYaw;_v.set(Math.sin(y)*Math.cos(orbitPitch),Math.sin(orbitPitch),Math.cos(y)*Math.cos(orbitPitch)).multiplyScalar(orbitDist).add(tgt);let need=Math.max(terrainH(_v.x,_v.z),waterY)+2.2-_v.y;if(zoneArr&&zoneArr[idxOf(sHead)]===1)need=Math.max(need,lp.y+14*smooth(11,20,Math.abs(Math.sin(y-hd))*orbitDist)-_v.y);need=Math.max(0,need);if(!camInit){camLift=need;camInit=true;}camLift=lerp(camLift,need,1-Math.exp(-dt*(need>camLift?5:1.2)));_v.y+=camLift;const fl=terrainH(_v.x,_v.z)+0.6;if(_v.y<fl)_v.y=fl;camera.position.copy(_v);
+    if(view===0){const tgt=_v2.set(lp.x,lp.y+2.35,lp.z);if(!camInit)camHd=hd;let dh=hd-camHd;dh=Math.atan2(Math.sin(dh),Math.cos(dh));camHd+=dh*(1-Math.exp(-dt*2.2));panned(tgt,camHd);const y=camHd+orbitYaw;_v.set(Math.sin(y)*Math.cos(orbitPitch),Math.sin(orbitPitch),Math.cos(y)*Math.cos(orbitPitch)).multiplyScalar(orbitDist).add(tgt);let need=Math.max(terrainH(_v.x,_v.z),waterY)+2.2-_v.y;if(zoneArr&&zoneArr[idxOf(sHead)]===1)need=Math.max(need,lp.y+14*smooth(11,20,Math.abs(Math.sin(y-hd)*orbitDist+(tgt.x-lp.x)*Math.cos(hd)-(tgt.z-lp.z)*Math.sin(hd)))-_v.y);need=Math.max(0,need,roofsAt(_v.x,_v.z)-_v.y);if(!camInit){camLift=need;camInit=true;}camLift=lerp(camLift,need,1-Math.exp(-dt*(need>camLift?5:1.2)));_v.y+=camLift;const fl=terrainH(_v.x,_v.z)+0.6;if(_v.y<fl)_v.y=fl;widenInTunnel(rideTunnel(_v,tgt,lp,dt));camera.position.copy(_v);
       if(previewing&&photoSite==='mountain')tgt.y+=0.202*orbitDist*Math.cos(orbitPitch);
       camera.lookAt(tgt);}
-    else{if(sHead-cine.s>70||!camInit){const ub=upcoming(bridges,'mid',520),ut=upcoming(tunnels,'s0',420);const r=Math.random();
-        if(ub&&ub.d>70&&r<0.55){const f=frameAt(ub.o.mid,(Math.random()<0.5?1:-1)*(35+Math.random()*45));const g=Math.max(terrainH(f.x,f.z),waterY);cine.pos.set(f.x,g+3+Math.random()*10,f.z);cine.s=ub.o.mid;cine.fov=50;}
-        else if(ut&&ut.d>50&&r<0.8){const f=frameAt(ut.o.s0-28,(Math.random()<0.5?1:-1)*(9+Math.random()*8));cine.pos.set(f.x,Math.max(terrainH(f.x,f.z),f.y)+2.5+Math.random()*3,f.z);cine.s=ut.o.s0-10;cine.fov=45;}
-        else{cine.s=sHead+110+Math.random()*90;sampleTrack(cine.s,SA);const hl=Math.hypot(SA.t.x,SA.t.z);let side=Math.random()<0.5?1:-1;const aerial=Math.random()<0.3;let dist=aerial?30+Math.random()*30:12+Math.random()*22;
-          if(!aerial&&zoneArr&&zoneArr[idxOf(cine.s)]===1){dist=8+Math.random()*6;if(stations.some(st=>Math.abs(((cine.s-st.sc)%L+1.5*L)%L-L/2)<50))side=-1;} /* 在鎮上站在房子和軌道之間，才不會被牆擋住 */
-          const x=SA.p.x+(-SA.t.z/hl)*dist*side,z=SA.p.z+(SA.t.x/hl)*dist*side;cine.pos.set(x,Math.max(terrainH(x,z),waterY)+(aerial?35+Math.random()*30:2+Math.random()*6),z);cine.fov=aerial?50:35+Math.random()*25;}
-        camera.fov=cine.fov;camera.updateProjectionMatrix();camInit=true;camLook.copy(lp);}
-      camera.position.copy(cine.pos);camLook.lerp(_v2.set(lp.x,lp.y+2.5,lp.z),1-Math.exp(-dt*4));camera.lookAt(camLook);}}
-  else{const veh=view===1?loco:vehicles[2].g;const bob=Math.sin(elapsed*9)*0.012*Math.min(1,speed/8)+Math.sin(elapsed*2.3)*0.006*Math.min(1,speed/8);
-    if(view===1)_v.set(0.4,4.0+bob,-3.96);else _v.set(0.3,2.55+bob,0.7);veh.localToWorld(_v);camera.position.copy(_v);
+    else if(!started)titleShot();
+    else{const wait=cineTunnel(lp,dt);if(!cine.mode&&(sHead-cine.s>70||!camInit)){const c=pickShot();cine.pos.set(c.x,c.y,c.z);cine.s=c.s;cine.fov=c.fov;camera.fov=cine.fov;camera.updateProjectionMatrix();camInit=true;camLook.copy(lp);}
+      camera.position.copy(cine.pos);camLook.lerp(wait||_v2.set(lp.x,lp.y+2.5,lp.z),1-Math.exp(-dt*4));camera.lookAt(camLook);}}
+  else{const T=TRAINS[train.id],veh=view===1?loco:vehicles[T.win[0]].g;const bob=Math.sin(elapsed*9)*0.012*Math.min(1,speed/8)+Math.sin(elapsed*2.3)*0.006*Math.min(1,speed/8);
+    if(view===1)_v.set(T.cab[0],T.cab[1]+bob,T.cab[2]);else _v.set(T.win[1],T.win[2]+bob,T.win[3]);veh.localToWorld(_v);camera.position.copy(_v);
     _v2.set(Math.sin(fpYaw)*Math.cos(fpPitch),Math.sin(fpPitch),Math.cos(fpYaw)*Math.cos(fpPitch)).transformDirection(veh.matrixWorld);camera.lookAt(_v.add(_v2));}
-  nearest(camera.position.x,camera.position.z);const ct=(NT_d<4.5&&camera.position.y<TP[NT_i*3+1]+7)?TUL[NT_i]:0;camTun=lerp(camTun,ct,1-Math.exp(-dt*6));
-  updTown(dt);updGrass();updLOD();applyEnv();updEnv(dt);updRain(dt);
+  nearest(camera.position.x,camera.position.z);const ct=(NT_d<4.5&&camera.position.y<TP[NT_i*3+1]+7.3)?smooth(-1,9,TUD[NT_i]):0;camTun=lerp(camTun,ct,1-Math.exp(-dt*6));eyeTun=lerp(eyeTun,ct,1-Math.exp(-dt*1.7));
+  /* 近裁切面盡量放遠，遠處的深度才夠精細，玻璃和牆面才不會互相閃爍。駕駛室和隧道裡東西貼得近，要收回來 */
+  const clip=view===1||view===2?(view===1&&train.kind==='electric'?0.12:0.25):camTun>0.01?0.15:view===3?0.5:clamp(orbitDist*0.02,0.5,1.5);
+  if(camera.near!==clip){camera.near=clip;camera.updateProjectionMatrix();}
+  updTown(dt);updWestern(dt);updWestLife(dt);updHill(dt);updGrass();updLOD();updTunnels();applyEnv();updEnv(dt);updRain(dt);
   skyGroup.position.copy(camera.position);
   {const c=snapShadow(lp);sun.target.position.copy(c);sun.position.copy(c).addScaledVector(sunDir,450);}moonL.target.position.copy(lp);moonL.position.copy(lp).addScaledVector(sunDir,-300);
   uiT-=dt;if(uiT<0){uiT=0.1;const kmh=speed*3.6;$('spd').innerHTML=Math.round(kmh)+'<small>km/h</small>';$('thrBar').style.width=(throttle*100)+'%';$('thrTxt').textContent='動力 '+Math.round(throttle*100)+'%';
@@ -111,7 +106,7 @@ function frameBody(now){let dt=(now-last)/1000;last=now;dt=clamp(dt,0,0.05);elap
     $('modeTxt').textContent=auto?(dwell>0?'🤖 停靠中 · '+Math.ceil(dwell)+' 秒後發車':'🤖 自動駕駛 · 巡航 '+Math.round(cruise*3.6)+' km/h（W/S 調整）'):'🕹️ 手動駕駛';
     const ns=nextStation();if(dwell>0&&curStop){$('nsLabel').textContent='目前停靠';$('nsName').textContent='🚉 '+curStop.name+'站';}
     else if(ns.st){$('nsLabel').textContent='下一站';$('nsName').textContent=ns.st.name+'站 · '+(ns.d>=1000?(ns.d/1000).toFixed(1)+' km':Math.round(ns.d)+' m');}
-    drawMinimap();}
+    drawMinimap();if(view===1&&train.kind!=='steam')drawDash();}
   if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('show');}
   if(vnT>0){vnT-=dt;if(vnT<=0)$('viewName').classList.remove('show');}
   renderFrame();
@@ -119,6 +114,7 @@ function frameBody(now){let dt=(now-last)/1000;last=now;dt=clamp(dt,0,0.05);elap
 }
 const routeParams=new URLSearchParams(location.search);
 const routeSeed=routeParams.get('seed');
+{let id=routeParams.get('train');try{id=id||localStorage.getItem('yoyo-train');}catch(_){}chooseTrain(TRAINS[id]?id:'steam');}
 genWorld(/^\d{1,6}$/.test(routeSeed)?Number(routeSeed):Math.floor(Math.random()*999999));
 resetTrain();setView(3);if(routeParams.has('photo'))previewSite(routeParams.get('photo'));$('viewName').classList.remove('show');
 if(POST)POST.resize();

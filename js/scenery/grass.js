@@ -65,8 +65,8 @@ const FLORA=[
 /* 高草叢與蘆葦：散布在路邊與水岸 */
 const TALL_GEO=bladeGeo(grassBlades({n:26,seed:31,h:0.5,w:0.0075,spread:0.17,lean:0.5,dry:0.22,seeds:4}));
 
-/* 讓草隨風彎下。彎的是整根草，所以草尖會同時往前、往下；被風壓低的草面會變亮 */
-function blowGrass(mat,fade,stiff){
+/* 讓草隨風彎下。彎的是整根草，所以草尖會同時往前、往下；被風壓低的草面會變亮。flat 是拉遠時只變矮、不縮小 */
+function blowGrass(mat,fade,stiff,flat){
   const before=mat.onBeforeCompile,key=mat.customProgramCacheKey();
   mat.onBeforeCompile=sh=>{
     before(sh);sh.uniforms.forestWind=forestWind;
@@ -80,7 +80,7 @@ function blowGrass(mat,fade,stiff){
         float bend=(gust*1.35+0.15*forestWind.y*sin(forestWind.x*(4.3+own*0.25)+own+gw.x*1.7+gw.z*2.3))*smoothstep(0.,0.48,transformed.y)*${stiff.toFixed(2)};
         vec3 move=vec3(forestWind.z*sin(bend),cos(bend)-1.,forestWind.w*sin(bend))*high;
         transformed+=intoPlant(move,basis);
-        transformed*=1.-smoothstep(${fade[0].toFixed(1)},${fade[1].toFixed(1)},away+own*2.);
+        transformed${flat?'.y':''}*=1.-smoothstep(${fade[0].toFixed(1)},${fade[1].toFixed(1)},${flat?'distance(gw.xz,cameraPosition.xz)':'away+own*2.'});
         #ifdef USE_COLOR
         vColor.rgb*=1.+(gust-0.32)*0.42*smoothstep(0.05,0.4,transformed.y);
         #endif
@@ -147,7 +147,7 @@ function grassTint(lush,r,kin){
   return _gc;
 }
 /* 會跟著攝影機捲動的方格；格子換到新位置時才重新計算 */
-const GR={fine:{N:124,cs:1.2},far:{N:96,cs:3.3},flora:{N:62,cs:2.4}};
+const GR={fine:{N:124,cs:1.2},far:{N:96,cs:3.3},flora:{N:62,cs:2.4},lawn:{N:40,cs:0.8}};
 function resetGrass(){
   const make=(G,geo,mat,per)=>{const m=new THREE.InstancedMesh(geo,mat,G.N*G.N*per);m.frustumCulled=false;m.receiveShadow=true;m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);_gc.setRGB(1,1,1);for(let i=0;i<m.count;i++){m.setColorAt(i,_gc);m.setMatrixAt(i,_zero);}scene.add(m);return m;};
   for(const G of [GR.fine,GR.far]){
@@ -155,30 +155,31 @@ function resetGrass(){
     G.meshes=G===GR.fine?[make(G,GRASS_GEO,grassMat,2)]:[make(G,SWARD_GEO,swardMat,2)];
     G.sx=new Int32Array(G.N*G.N).fill(-999999);G.sz=new Int32Array(G.N*G.N).fill(-999999);G.lx=G.lz=1e9;G.pending=true;
   }
-  { /* 花草只畫真的有長的那幾叢，所以每一種另外留一份格子的資料，移動時再收集起來 */
-    const G=GR.flora,n=G.N*G.N;for(const m of G.meshes||[]){scene.remove(m);m.dispose();}
-    G.meshes=FLORA.map(f=>{const m=new THREE.InstancedMesh(f.geo,grassMat,n*f.per);m.frustumCulled=false;m.receiveShadow=true;m.setColorAt(0,_gc);m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.count=0;m.visible=false;scene.add(m);return m;});
-    G.store=FLORA.map(f=>({on:new Uint8Array(n*f.per),m:new Float32Array(n*f.per*16),c:new Float32Array(n*f.per*3)}));
+  /* 花草和草皮只畫真的有長的那幾塊，所以每一種另外留一份格子的資料，移動時再收集起來 */
+  for(const [G,kinds] of [[GR.flora,FLORA],[GR.lawn,LAWN_KIND]]){
+    const n=G.N*G.N;for(const m of G.meshes||[]){scene.remove(m);m.dispose();}
+    G.meshes=kinds.map(f=>{const m=new THREE.InstancedMesh(f.geo,f.mat||grassMat,n*f.per);m.frustumCulled=false;m.receiveShadow=true;m.setColorAt(0,_gc);m.instanceMatrix.setUsage(THREE.DynamicDrawUsage);m.count=0;m.visible=false;scene.add(m);return m;});
+    G.store=kinds.map(f=>({on:new Uint8Array(n*f.per),m:new Float32Array(n*f.per*16),c:new Float32Array(n*f.per*3)}));
     G.sx=new Int32Array(n).fill(-999999);G.sz=new Int32Array(n).fill(-999999);G.lx=G.lz=1e9;G.pending=true;
   }
   GR.inst=GR.fine.meshes[0];GR.sward=GR.far.meshes[0];
 }
-function grassOk(x,z,h){if(NT_d<3.3||h<waterY+0.6||RIV>0.55||(TOWN>0.45&&NT_d<7&&stations.some(st=>Math.abs(((st.sc-NT_i/Ns*L)%L+1.5*L)%L-L/2)<36))||h>150-MTN*40||paved(x,z)||townSpot(x,z)===1)return false;
+function grassOk(x,z,h){if((NT_d<3.3&&TUD[NT_i]<2)||onPortal()||h<waterY+0.6||RIV>0.55||onTrackbed(x,z)||h>150-MTN*40||paved(x,z)||townSpot(x,z)&1||onRoad(x,z,0.3)||onWest(x,z,-1))return false;
   for(const cr of crossings)if(onCrossingRoad(cr,x,z,0.25))return false;
   for(const f of fields){const dx=x-f.cx,dz=z-f.cz;if(dx*dx+dz*dz>f.r*f.r*1.3)continue;const ca=Math.cos(f.ang),sa=Math.sin(f.ang);if(Math.abs(dx*ca+dz*sa)<f.hw+1.5&&Math.abs(-dx*sa+dz*ca)<f.hd+1.5)return false;}return true;}
 function fillFine(s,wx,wz){const cs=GR.fine.cs;
   for(let k=0;k<2;k++){const x=(wx+gh(wx,wz,k*3+1))*cs,z=(wz+gh(wx,wz,k*3+2))*cs,h=terrainH(x,z);
-    if(!grassOk(x,z,h)||(BIO>0.5&&gh(wx,wz,k+9)>0.34*smooth(0.36,0.66,patch(x,z,8,47)))||groundSteep(x,z)>0.155+0.07*gh(wx,wz,k+13)){GR.inst.setMatrixAt(s*2+k,_zero);continue;}
+    if(onLawn(x,z)||!grassOk(x,z,h)||(BIO>0.5&&gh(wx,wz,k+9)>0.34*smooth(0.36,0.66,patch(x,z,8,47)))||groundSteep(x,z)>0.155+0.07*gh(wx,wz,k+13)+(TUD[NT_i]>-24&&NT_d<27?0.12:0)){GR.inst.setMatrixAt(s*2+k,_zero);continue;}
     const r=gh(wx,wz,k+5),lush=lushness(x,z),sc=0.85+r*0.5,cut=turf(x,z);
     dummy.position.set(x,groundY(x,z)-0.03,z);dummy.rotation.set(0,r*6.28,0);dummy.scale.set(sc,sc*lerp((0.55+1.05*lush)*(0.85+gh(wx,wz,k+7)*0.4),0.40+0.12*r,cut),sc);dummy.updateMatrix();
     GR.inst.setMatrixAt(s*2+k,dummy.matrix);GR.inst.setColorAt(s*2+k,grassTint(lerp(lush,0.72,cut*0.8),r,patch(x,z,9,43)));}}
 /* 修剪過的程度：小鎮的草坪剪得短，道碴旁邊也長不高 */
-const turf=(x,z)=>Math.max(smooth(0.3,0.55,TOWN),0.75*smooth(5.6,3.8,NT_d));
+const turf=(x,z)=>Math.max(smooth(0.3,0.55,TOWN),TUD[NT_i]>0?0:0.75*smooth(5.6,3.8,NT_d));
 function fillFlora(s,wx,wz){const cs=GR.flora.cs;
   for(let f=0;f<FLORA.length;f++){const F=FLORA[f],S=GR.flora.store[f];
     for(let k=0;k<F.per;k++){const q=s*F.per+k;S.on[q]=0;
       const x=(wx+gh(wx,wz,F.key*7+k*3))*cs,z=(wz+gh(wx,wz,F.key*7+k*3+1))*cs,r=gh(wx,wz,F.key*7+k*3+2),p=smooth(F.at[0],F.at[1],patch(x,z,F.cell,F.key));
-      if(p<0.02||r>p)continue;const h=terrainH(x,z);
+      if(p<0.02||r>p||onLawn(x,z))continue;const h=terrainH(x,z);
       if(h>118||BIO>0.35||NT_d<4||!grassOk(x,z,h)||groundSteep(x,z)>0.15||(F.lush&&lushness(x,z)<F.lush))continue;
       const cut=turf(x,z);if(cut>0.5&&(!F.lawn||gh(wx,wz,F.key+k)>F.lawn))continue;
       const g=gh(wx,wz,F.key*7+k*3+5),sc=(F.size[0]+F.size[1]*g)*(cut>0.5?0.72:1);
@@ -187,20 +188,20 @@ function fillFlora(s,wx,wz){const cs=GR.flora.cs;
 function packFlora(G){
   G.meshes.forEach((m,f)=>{const S=G.store[f],M=m.instanceMatrix.array,C=m.instanceColor.array;let n=0;
     for(let i=0;i<S.on.length;i++)if(S.on[i]){const a=i*16,b=n*16;for(let j=0;j<16;j++)M[b+j]=S.m[a+j];C[n*3]=S.c[i*3];C[n*3+1]=S.c[i*3+1];C[n*3+2]=S.c[i*3+2];n++;}
-    m.count=n;m.visible=n>0;m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;});
+    m.count=n;m.visible=n>0;if(n)m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;});
 }
 function fillFar(s,wx,wz){const cs=GR.far.cs;
   for(let k=0;k<2;k++){const x=(wx+gh(wx,wz,k*3+21))*cs,z=(wz+gh(wx,wz,k*3+22))*cs,h=terrainH(x,z);
-    if(BIO>0.4||NT_d<4.6||!grassOk(x,z,h)||groundSteep(x,z)>0.16){GR.sward.setMatrixAt(s*2+k,_zero);continue;}
+    if(onLawn(x,z)||BIO>0.4||NT_d<4.6||!grassOk(x,z,h)||groundSteep(x,z)>(TUD[NT_i]>-24&&NT_d<27?0.3:0.16)){GR.sward.setMatrixAt(s*2+k,_zero);continue;}
     const r=gh(wx,wz,k+25),lush=lushness(x,z);
     dummy.position.set(x,groundY(x,z)-0.05,z);dummy.quaternion.setFromUnitVectors(_up,groundNormal(x,z,_v3g)).multiply(_q.setFromAxisAngle(_up,r*6.28));dummy.scale.set(0.9+0.4*r,(0.30+0.36*lush)*(1-0.62*turf(x,z)),0.9+0.4*r);dummy.updateMatrix();
     GR.sward.setMatrixAt(s*2+k,dummy.matrix);GR.sward.setColorAt(s*2+k,grassTint(lush,r,patch(x,z,9,43)).multiplyScalar(0.80));}}
 const _up=new THREE.Vector3(0,1,0),_v3g=new THREE.Vector3();
 function updGrass(){if(!GR.inst||!TP)return;
-  for(const G of [GR.fine,GR.far,GR.flora]){
-    const {cs,N}=G,fill=G===GR.fine?fillFine:G===GR.far?fillFar:fillFlora,cx=Math.floor(camera.position.x/cs),cz=Math.floor(camera.position.z/cs);if(cx===G.lx&&cz===G.lz&&!G.pending)continue;
+  for(const [G,fill] of [[GR.fine,fillFine],[GR.far,fillFar],[GR.flora,fillFlora],[GR.lawn,fillLawn]]){
+    const {cs,N}=G,cx=Math.floor(camera.position.x/cs),cz=Math.floor(camera.position.z/cs);if(cx===G.lx&&cz===G.lz&&!G.pending)continue;
     const hx=cx-N/2,hz=cz-N/2;let budget=G===GR.fine?2200:900;
     for(let i=0;i<N&&budget>0;i++){const wx=hx+(((i-hx)%N)+N)%N;for(let j=0;j<N;j++){const wz=hz+(((j-hz)%N)+N)%N,s=i*N+j;if(G.sx[s]===wx&&G.sz[s]===wz)continue;if(budget<=0)break;budget--;G.sx[s]=wx;G.sz[s]=wz;fill(s,wx,wz);}}
-    G.pending=budget<=0;G.lx=cx;G.lz=cz;if(G===GR.flora){packFlora(G);continue;}for(const m of G.meshes)m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
+    G.pending=budget<=0;G.lx=cx;G.lz=cz;if(G.store){packFlora(G);continue;}for(const m of G.meshes)m.instanceMatrix.needsUpdate=m.instanceColor.needsUpdate=true;
   }
 }

@@ -1,11 +1,11 @@
 /* 房屋與動物模型 */
 'use strict';
 
-const buildHouses=()=>{const out=[];const make=(type,wall,roof,shutter,kind,ground)=>{if(type>=14)return shopHouse(type);const l=[],w=[];
+const buildHouses=()=>{const out=[];const make=(type,wall,roof,shutter,kind,ground)=>{if(type>=14)return type>=29?westHouse(type):type>=23?hillHouse(type):shopHouse(type);const l=[],w=[];
   /* 各顏色對應的表面：牆依房型，木構架、石腳、煙囪、鐵件各自標上 */
   const {plaster,brick,stone,wood,tile,iron,board}=SK,skin={0x8a8378:stone,0x9c9486:stone,0x8a8276:stone,0xa39b8c:stone,0x91897b:stone,0x9a9284:stone,0x9a948a:stone,0x8d877c:stone,0x6a6a6a:stone,0x6f6f6f:stone,0x8a8a8a:stone,
     0x5a3a28:wood,0x6a3a2a:wood,0x5e3225:wood,0x4e3122:wood,0x6a4a32:wood,0x5a4030:wood,0x8a6a48:wood,0x2a1e18:wood,0x93332a:wood,0x97302a:wood,0x8a5a48:brick,0x7a4e3e:brick,0x555555:stone,0xa8603f:plaster,
-    0x5b5f63:iron,0x2a2a2a:iron,0x444444:iron,0x8a8a92:iron,0x9a9a94:iron,0xc9c9c2:plaster,0xa33a2e:board,0x7a2a22:board,[roof]:tile,[wall]:kind};
+    0x5b5f63:iron,0x2a2a2a:iron,0x444444:iron,0x8a8a92:iron,0x9a9a94:iron,0xc9c9c2:plaster,0xa33a2e:board,0x7a2a22:board,0x93332a:board,[roof]:tile,[wall]:kind};
   if(ground)skin[ground[0]]=ground[1];
   const lime={0xfaf6ec:0xd9d1bf,0xf5f5f0:0xd9d1bf,0xffffff:0xdcd8cd},base=grp(l,0,0,0,0); /* 白漆壓低一點，才不會曝白 */
   const A=skinOf((g,c,...at)=>base(g,lime[c]||c,...at),skin,SK.paint),W=glazed(grp(w,0,0,0,0)),br=mulberry32(type*31+5);
@@ -64,13 +64,30 @@ const buildHouses=()=>{const out=[];const make=(type,wall,roof,shutter,kind,grou
   for(const y of rows)for(const x of [bw/2,-bw/2]){const s=x>0?1:-1;A(Bx(0.08,1.1,1.2),0xf5f5f0,x+s*0.03,y,0);winTrim(A,'x',x,y,0,s,1.2,1.1,0xf5f5f0,0.12);W(Bx(0.06,0.85,0.95),0,x+s*0.06,y,0);}
   return {body:mergeGeos(l),win:mergeGeos(w)};};
   const combos=[[7,0xe9dcc6,0x8a4a32,0x7a2e22],[8,0xd8c4a2,0x5b4a42,0x2f4f3f],[9,0xcfae8c,0x7a3a2a,0x6b4f3a],[10,0xc4ccc8,0x4a5058,0x3d5a80],[11,0xddd3c0,0x4a5058,0x7a2e22],[0,0xe8dcc4,0x8a4a32,0x3f5a46],[1,0xd0d4cc,0x4a5058,0x4a5058],[2,0xe6d6b0,0x5a4436,0x6a3a2a],[3,0xd9bfa8,0x6a3a2a,0x3f5a46],[4,0xcfc0a4,0x5b4a42,0x4a3426],[5,0xc8a47c,0x8a5a3a,0x5a4436],[6,0,0,0]];
-  combos.push([12,0xa8322d,0x6a9a48,0xffffff],[13,0x4a3426,0x2e221a,0xd4a73a],...Object.keys(SHOP_SPEC).map(k=>[Number(k)]));combos.sort((a,b)=>a[0]-b[0]);
+  combos.push([12,0xa8322d,0x6a9a48,0xffffff],[13,0x4a3426,0x2e221a,0xd4a73a],...Object.keys(SHOP_SPEC).map(k=>[Number(k)]),...Object.keys(HILL_SPEC).map(k=>[Number(k)]),...Object.keys(WEST_SPEC).map(k=>[Number(k)]));combos.sort((a,b)=>a[0]-b[0]);
   {const {plaster,brick,stone,board}=SK,look={0:[0xe2d5bb,plaster],1:[0x9a5743,brick],2:[0xdcc79a,plaster],3:[0xaa9d87,stone],4:[0xcfc0a4,plaster],5:[0xa56a4a,brick],6:[0,plaster],7:[0xe4d6bd,plaster,[0xa99c86,stone]],8:[0xd8c4a2,plaster,[0xe0d3bb,plaster]],9:[0xcfae8c,plaster,[0x98593f,brick]],10:[0xc9c8bc,plaster,[0x9d968b,stone]],11:[0xb3a792,stone],12:[0x9c342b,board],13:[0x4a3426,board]};
     for(const c of combos){if(!look[c[0]])continue;const [w,k,g]=look[c[0]];c[1]=w;c[4]=k;c[5]=g;}}
   const EAVE={0:3.9,1:3.9,2:3.9,3:3.9,4:6.5,5:6.5,6:5.3,7:6.1,8:6.1,9:6.1,10:9,11:9.3,12:3.7};
   for(const c of combos)out.push(Object.assign({eave:EAVE[c[0]]},make(...c)));out.forEach(o=>{o.body.setAttribute('house',new THREE.BufferAttribute(new Float32Array(o.body.attributes.position.count).fill(o.eave||99),1));o.body.userData.keep=true;o.win.userData.keep=true;});return out;};
 /* 近景用細緻模型，遠處換成簡單模型 */
 const HOUSE_PROTO=buildHouses();let HOUSE_LOW=null;FINE=false;HOUSE_LOW=buildHouses();FINE=true;
+/* 遠景模型的窗戶照著近景的抄：位置、大小、編號都一樣，火車經過時亮燈的窗才不會換一批。
+   每片只留一個面，貼在簡單模型的牆外；牆不在那裡的（例如近景才有的老虎窗）就不放 */
+function farPanes(near,low){
+  const s=near.win.attributes.surf,p=near.win.attributes.position,n=near.win.attributes.normal,m=new Map(),ray=new THREE.Raycaster(),wall=new THREE.Mesh(low.body,new THREE.MeshBasicMaterial({side:THREE.DoubleSide})),out=new THREE.Vector3(),v=new THREE.Vector3(),at=new THREE.Vector3(),spin=new THREE.Matrix4(),right=new THREE.Vector3(),up=new THREE.Vector3(),list=[];
+  for(let i=0;i<p.count;i++){const k=Math.floor((s.getW(i)+0.01)/16);let a=m.get(k);if(!a)m.set(k,a={box:new THREE.Box3(),hw:0,hh:0,no:k,n:new THREE.Vector3()});v.fromBufferAttribute(p,i);a.box.expandByPoint(v);
+    if(s.getZ(i)>0.001){a.hw=s.getZ(i);a.hh=s.getW(i)-16*k;v.fromBufferAttribute(n,i);if(Math.abs(v.y)<0.9&&v.x*p.getX(i)+v.z*p.getZ(i)>0&&(!a.n.lengthSq()||v.y>a.n.y))a.n.copy(v); /* 天窗的薄邊也朝外，取最朝上的那一面 */}}
+  for(const {box,hw,hh,no,n} of m.values()){
+    if(hw<0.1||n.lengthSq()<0.5)continue; /* 門邊的小燈在這個距離不到一個像素 */
+    box.getCenter(at);out.copy(n).normalize();ray.set(v.copy(at).addScaledVector(out,0.3),out.clone().negate());ray.far=0.75;
+    const hit=ray.intersectObject(wall)[0];if(!hit)continue;
+    const lean=Math.sqrt(1-out.y*out.y),g=new THREE.PlaneGeometry(hw*2,hh*2/lean),q=new Float32Array(16);for(let i=0;i<4;i++)q.set([g.attributes.position.getX(i),g.attributes.position.getY(i)*lean,hw,hh+16*no],i*4);
+    g.setAttribute('surf',new THREE.BufferAttribute(q,4));g.userData.skin=SK.glass;
+    right.set(out.z,0,-out.x).normalize();up.crossVectors(out,right);g.applyMatrix4(spin.makeBasis(right,up,out));at.copy(hit.point).addScaledVector(out,0.03);g.translate(at.x,at.y,at.z);list.push([g,0]);
+  }
+  wall.material.dispose();const w=mergeGeos(list);w.setAttribute('house',new THREE.BufferAttribute(new Float32Array(w.attributes.position.count),1));w.userData.keep=true;return w;
+}
+HOUSE_PROTO.forEach((h,t)=>{const low=HOUSE_LOW[t],own=low.win;low.win=farPanes(h,low);own.dispose();});
 /* 換成簡單模型的距離。後面的城區離鐵道遠，切得較小、較早換 */
 const HOUSE_FAR=130,CITY_NEAR=86;
 /* 稍遠的房子用簡單模型投影：這份材質不上色，只讓模型出現在陰影裡 */
