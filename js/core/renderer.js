@@ -2,7 +2,16 @@
 'use strict';
 
 /* ================= renderer / scene ================= */
-const renderer=new THREE.WebGLRenderer({antialias:true});
+/* 遊戲開不起來時，在開始畫面說明原因，並收起沒有作用的按鈕 */
+function cannotPlay(why){$('qual').textContent=why;$('start').classList.add('off');$('ui').classList.add('hidden');}
+const renderer=(()=>{
+  try{return new THREE.WebGLRenderer({antialias:true});}
+  catch(e){
+    cannotPlay(typeof THREE==='undefined'?'3D 引擎沒有下載成功，遊戲無法開始。請確認網路連線，再重新整理頁面。'
+      :'這個瀏覽器目前不能顯示 3D 畫面，遊戲無法開始。請改用 Chrome 或 Edge 開啟；如果還是不行，到瀏覽器設定搜尋「圖形加速」，打開後重新啟動瀏覽器。');
+    throw e;
+  }
+})();
 renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,2));
 renderer.setSize(innerWidth,innerHeight);
 renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;

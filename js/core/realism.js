@@ -4,7 +4,7 @@
 /* 需要 WebGL2 與浮點數畫布；不支援的裝置在開始畫面說明原因並停止載入 */
 /* FINE：正在建立細緻模型；建遠景用的簡單模型時會暫時關掉 */
 if (!renderer.capabilities.isWebGL2 || !renderer.getContext().getExtension('EXT_color_buffer_float')) {
-  document.getElementById('qual').textContent = '這台裝置的瀏覽器不支援 WebGL2 浮點繪圖，無法執行遊戲。請更新瀏覽器或換一台電腦。';
+  cannotPlay('這個瀏覽器的 3D 功能太舊，缺少 WebGL 2，遊戲無法開始。請更新瀏覽器，或換一台電腦。');
   throw new Error('WebGL2 / EXT_color_buffer_float unavailable');
 }
 let FINE = true;

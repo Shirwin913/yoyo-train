@@ -74,6 +74,8 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:-appl
 #trains button[aria-checked=true]{background:rgba(246,211,101,.16);border-color:#f6d365}
 #trains svg{width:100%;max-width:120px;height:auto;fill:none;stroke:currentColor;stroke-width:2;stroke-linejoin:round;stroke-linecap:round;opacity:.9;margin-bottom:4px}
 #trains b{font-size:15px;font-weight:600}
+#qual:not(:empty){margin-top:20px;padding:14px 18px;border:1px solid #f6d36580;border-radius:14px;background:rgba(246,211,101,.12);font-size:15px;line-height:1.7;text-align:left}
+#start.off :is(#trains,#go,#tourOpen,.keys){display:none}
 #trains small{font-size:12px;opacity:.7}
 @media(max-width:480px){#trains{gap:6px}#trains b{font-size:13px}.card{padding:24px 18px}}
 .keys{display:flex;flex-wrap:wrap;justify-content:center;gap:6px 14px;margin-top:24px;font-size:12.5px;opacity:.8}
