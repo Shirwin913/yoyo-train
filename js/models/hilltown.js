@@ -110,7 +110,7 @@ function buildHillTown(H, placements) {
       const R = 2.0, h = RELIC.wheelFrame(T(), R), p = W(X, V), hold = new THREE.Group(), m = new THREE.Mesh(RELIC.wheel(R), vcMat); m.castShadow = m.receiveShadow = true; hold.position.set(p[0], y + h, p[1]); hold.rotation.y = H.ry; hold.add(m); world.add(hold); HILL.wheels.push(m);
       const up = rows[r.i + 1] || C, top = y + h + R + 0.3, B = tool(body, 0, 0, 0), x1 = X + e * (R + 2.2), t0 = Math.max(top + 0.25, Math.min(up.y - 0.4, top + 1.2)); B(SK.wood, limb([x1, t0 - 0.25, -V], [X + e * 0.35, top, -V], 0.05, 0.05, 6), 0x5e4836); const a = Math.atan2(t0 - top, x1 - X - e * 0.35), l = Math.hypot(t0 - top, x1 - X - e * 0.35), mx = (x1 + X + e * 0.35) / 2, my = (t0 + top) / 2; B(SK.board, Bx(l, 0.05, 0.5), 0x6e543e, mx, my, -V, 0, 0, a); for (const s of [-1, 1]) B(SK.board, Bx(l, 0.26, 0.05), 0x6e543e, mx, my + 0.1, -V + s * 0.25, 0, 0, a); B(SK.glass, Bx(l, 0.02, 0.44), 0x7fa0a4, mx, my + 0.12, -V, 0, 0, a); for (const s of [-1, 1]) B(SK.wood, limb([x1 - e * 0.3, y - 0.2, -V + s * 0.5], [x1 - e * 0.3, t0 - 0.1, -V + s * 0.22], 0.07, 0.06, 7), 0x5e4836);
       B(SK.board, Bx(0.5, 0.06, r.v1 - V), 0x6e543e, x1, t0 + 0.02, -(r.v1 + V) / 2); for (const s of [-1, 1]) B(SK.board, Bx(0.05, 0.26, r.v1 - V + 0.5), 0x6e543e, x1 + s * 0.25, t0 + 0.12, -(r.v1 + V) / 2 + 0.2); B(SK.glass, Bx(0.44, 0.02, r.v1 - V + 0.4), 0x7fa0a4, x1, t0 + 0.14, -(r.v1 + V) / 2 + 0.2);
-      const w = new THREE.Mesh(new THREE.PlaneGeometry(0.42, 1.0), fallMat), c = W(X + e * 0.3, V); w.position.set(c[0], top - 0.42, c[1]); w.rotation.y = H.ry; world.add(w);
+      const w = new THREE.Mesh(spout(0.42, 1.0), flowMat), c = W(X + e * 0.3, V); w.position.set(c[0], top - 0.42, c[1]); w.rotation.y = H.ry; world.add(w);
     }
   }
 

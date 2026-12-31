@@ -123,18 +123,9 @@ const softTex=radialTex();
 const CLOUD_TEX=(()=>{const S=128;const n=tileNoise(S,4,5,777);const c=document.createElement('canvas');c.width=c.height=S;const g=c.getContext('2d');const img=g.createImageData(S,S);const d=img.data;
   for(let y=0;y<S;y++)for(let x=0;x<S;x++){const dx=(x-S/2)/(S/2),dy=(y-S/2)/(S/2);const r=Math.sqrt(dx*dx+dy*dy*1.3);const i=y*S+x;let a=clamp((1-r)*1.8+(n[i]-0.5)*1.6-0.15,0,1);a=a*a*(3-2*a);const v=0.78+0.22*(1-y/S)+(n[i]-0.5)*0.12;const cv=clamp(v,0,1)*255;d[i*4]=cv;d[i*4+1]=cv;d[i*4+2]=cv;d[i*4+3]=a*255;}
   g.putImageData(img,0,0);return new THREE.CanvasTexture(c);})();
-const fallTex=(()=>{const W=256,H=512,c=document.createElement('canvas');c.width=W;c.height=H;const g=c.getContext('2d'),r=mulberry32(318);
-  g.fillStyle='rgba(150,178,190,0.34)';g.fillRect(0,0,W,H);
-  for(let i=0;i<1500;i++){const u=(r()+r()+r())/3,x=W*u,y=r()*H,l=30+150*r()*r(),w=0.6+2.6*r()*r(),a=(0.10+0.55*r())*(1-Math.pow(Math.abs(u-0.5)*2,2)*0.6),bend=(r()-0.5)*7;
-    g.strokeStyle='rgba('+(r()<0.25?'166,192,204':'246,250,252')+','+a.toFixed(3)+')';g.lineWidth=w;for(const o of [0,-H]){g.beginPath();g.moveTo(x,y+o);g.quadraticCurveTo(x+bend,y+o+l/2,x+bend*0.4,y+o+l);g.stroke();}}
-  g.globalCompositeOperation='destination-in';const fade=g.createLinearGradient(0,0,W,0);for(const [k,a] of [[0,0],[0.13,0.6],[0.3,1],[0.7,1],[0.87,0.6],[1,0]])fade.addColorStop(k,'rgba(0,0,0,'+a+')');g.fillStyle=fade;g.fillRect(0,0,W,H);
-  const t=new THREE.CanvasTexture(c);t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t;})();
 const WATER_TEX=(()=>{const S=256;const a=tileNoise(S,8,4,201),b=tileNoise(S,16,3,301);const H=new Float32Array(S*S);for(let i=0;i<S*S;i++)H[i]=a[i]*0.7+b[i]*0.3;const R=new Float32Array(S*S),G=new Float32Array(S*S),B=new Float32Array(S*S);
   for(let y=0;y<S;y++)for(let x=0;x<S;x++){const i=y*S+x;const hx=H[y*S+(x+1)%S]-H[y*S+(x+S-1)%S],hy=H[((y+1)%S)*S+x]-H[((y+S-1)%S)*S+x];const nx=-hx*6,ny=-hy*6,nz=1;const l=Math.hypot(nx,ny,nz);R[i]=nx/l*0.5+0.5;G[i]=ny/l*0.5+0.5;B[i]=nz/l*0.5+0.5;}
   const t=texFrom(S,R,G,B);t.repeat.set(160,160);return t;})();
-const fallMat=keep(new THREE.MeshBasicMaterial({map:fallTex,transparent:true,opacity:0.9,depthWrite:false,side:THREE.DoubleSide}));
-const foamMat=keep(new THREE.MeshBasicMaterial({map:softTex,transparent:true,opacity:0.55,depthWrite:false}));
-const mistMat=keep(new THREE.SpriteMaterial({map:softTex,color:0xffffff,transparent:true,opacity:0.3,depthWrite:false}));
 const flyMat=keep(new THREE.PointsMaterial({map:softTex,color:0xd8ff8a,size:0.38,transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,opacity:0}));
 const lampHalo=(()=>{
   const c=document.createElement('canvas');c.width=c.height=128;

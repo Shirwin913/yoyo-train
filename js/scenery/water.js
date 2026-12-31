@@ -38,13 +38,13 @@ void main(){
   float fd = max(vZ - fogNear * 0.35, 0.0) / fogFar, ff = 1.0 - exp(-pow(fd * 1.5, 1.5));
   gl_FragColor = vec4(mix(c, fogColor, ff), mix(alpha, 1.0, ff));
 }` }));
-  let mesh = null, tiles = [];
+  let mesh = null, tiles = [], ground = null;
   const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
   const dir = new THREE.Vector3(), up = new THREE.Vector3(), plane = new THREE.Plane(), cp = new THREE.Vector4(), qv = new THREE.Vector4();
 
   /* 用和地形相同的格子建水面，這樣每一點的水深都準確，岸邊才接得起來 */
   function build(terrainGeo, seg) {
-    const src = terrainGeo.attributes.position, n = src.count, pos = new Float32Array(n * 3), dep = new Float32Array(n), idx = [];
+    const src = ground = terrainGeo.attributes.position, n = src.count, pos = new Float32Array(n * 3), dep = new Float32Array(n), idx = [];
     for (let i = 0; i < n; i++) { pos[i * 3] = src.getX(i); pos[i * 3 + 1] = waterY; pos[i * 3 + 2] = src.getZ(i); dep[i] = waterY - src.getY(i); }
     const w = seg + 1, T = 20, boxes = new Map();
     for (let y = 0; y < seg; y++) for (let x = 0; x < seg; x++) {
@@ -61,6 +61,9 @@ void main(){
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aDepth', new THREE.BufferAttribute(dep, 1)); g.setIndex(idx);
     mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = -1; world.add(mesh);
   }
+
+  /* 地形改過之後，重新量這些格點的水深 */
+  function sound(cells) { const dep = mesh.geometry.attributes.aDepth; for (const i of cells) dep.array[i] = waterY - ground.getY(i); }
 
   /* 700 公尺內看得到水面才需要算倒影 */
   function inView() {
@@ -102,7 +105,7 @@ void main(){
     renderer.setRenderTarget(rt); renderer.render(scene, vc);
     hidden.forEach(o => o.visible = true);
   }
-  return { build, renderReflection, mat, resize: (w, h) => rt.setSize(w, h) };
+  return { build, sound, renderReflection, mat, resize: (w, h) => rt.setSize(w, h) };
 })();
 
 const buildWater = WATER.build;

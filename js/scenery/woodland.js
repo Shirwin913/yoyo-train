@@ -196,9 +196,18 @@ const slabMat=stoneMaterial(0.082);
   slabMat.onBeforeCompile=sh=>{rock(sh);alpineLight.apply(sh,'stoneP');};
   slabMat.customProgramCacheKey=()=>'ridge-slab';
 }
+/* 一塊順著坡面嵌進山裡的岩板。yaw 是坡面朝的方向，dip 是岩層的傾斜 */
+function embedSlab(list,x,z,yaw,width,dip,rnd,color){
+  const n=groundNormal(x,z,new THREE.Vector3()),depth=width*(0.28+0.27*rnd()),tilt=-Math.asin(n.y);
+  dummy.position.set(x,groundY(x,z),z).addScaledVector(n,-depth*0.47);
+  dummy.rotation.set(tilt+0.12*rnd(),yaw+0.18*(rnd()-0.5),dip+0.13*rnd(),'YXZ');
+  dummy.scale.set(width,width*(0.75+1.12*rnd()),depth);
+  dummy.updateMatrix();
+  list.push([dummy.matrix.clone(),new THREE.Color(color).multiplyScalar(0.92+0.14*rnd())]);
+}
 function growOutcrops(){
   const rnd=mulberry32(seed^533),veins=makeNoise(mulberry32(seed^9008));
-  const slabs=[],g=GROUND,n=new THREE.Vector3();
+  const slabs=[],g=GROUND;
   for(let i=0;i<g.y.length;i+=3){
     const x=g.y[i],h=g.y[i+1],z=g.y[i+2],q=i/3,steep=1-g.n[i+1];
     if(steep<0.20||h<waterY+4||h>142-42*g.mtn[q]||g.town[q]>0.1||g.bio[q]>0.35)continue;
@@ -207,17 +216,11 @@ function growOutcrops(){
     const seam=veins((x+z*0.33)/58,(h+z*0.18)/28,3);
     if(rnd()>0.30*smooth(0.39,0.63,seam))continue;
     const yaw=Math.atan2(g.n[i],g.n[i+2]),dx=Math.cos(yaw),dz=-Math.sin(yaw);
-    const span=5+6*rnd(),dip=0.16+0.72*(seam-0.5),tilt=-Math.asin(g.n[i+1]);
+    const span=5+6*rnd(),dip=0.16+0.72*(seam-0.5);
     for(let j=-2;j<=2;j++){
       const offset=j*span*0.61,px=x+dx*offset,pz=z+dz*offset,py=groundY(px,pz);
-      if(py<waterY+1||groundSteep(px,pz)<0.15||Math.abs(py-h)>11||trackDist(px,pz)<32)continue;
-      groundNormal(px,pz,n);
-      const width=span*(1-0.19*Math.abs(j)),depth=width*(0.28+0.27*rnd());
-      dummy.position.set(px,py,pz).addScaledVector(n,-depth*0.47);
-      dummy.rotation.set(tilt+0.12*rnd(),yaw+0.18*(rnd()-0.5),dip+0.13*rnd(),'YXZ');
-      dummy.scale.set(width,width*(0.75+1.12*rnd()),depth);
-      dummy.updateMatrix();
-      slabs.push([dummy.matrix.clone(),new THREE.Color(0x827e79).multiplyScalar(0.92+0.14*rnd())]);
+      if(cragY(px,pz)!==null||py<waterY+1||groundSteep(px,pz)<0.15||Math.abs(py-h)>11||trackDist(px,pz)<32||onWest(px,pz,4))continue; /* 也不擋住瀑布、城堡和發電站 */
+      embedSlab(slabs,px,pz,yaw,span*(1-0.19*Math.abs(j)),dip,rnd,0x827e79);
     }
   }
   dummy.rotation.set(0,0,0,'XYZ');

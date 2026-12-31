@@ -2,12 +2,12 @@
 'use strict';
 
 /* ================= audio ================= */
-let ac=null,master=null,noiseBuf=null,windG=null,rainG=null,muted=false;
+let ac=null,master=null,noiseBuf=null,windG=null,rainG=null,fallG=null,muted=false;
 function initAudio(){if(ac)return;try{ac=new (window.AudioContext||window.webkitAudioContext)();}catch(e){return;}
   master=ac.createGain();master.gain.value=0.7;master.connect(ac.destination);
   noiseBuf=ac.createBuffer(1,ac.sampleRate*2,ac.sampleRate);const d=noiseBuf.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=Math.random()*2-1;
   const loop=(type,f,q)=>{const s=ac.createBufferSource();s.buffer=noiseBuf;s.loop=true;const fl=ac.createBiquadFilter();fl.type=type;fl.frequency.value=f;fl.Q.value=q;const g=ac.createGain();g.gain.value=0;s.connect(fl).connect(g).connect(master);s.start();return g;};
-  windG=loop('lowpass',380,0.7);rainG=loop('highpass',1400,0.5);
+  windG=loop('lowpass',380,0.7);rainG=loop('highpass',1400,0.5);fallG=loop('lowpass',880,0.4);
   const lp=ac.createBiquadFilter();lp.type='lowpass';lp.connect(master);const osc=(type,to)=>{const o=ac.createOscillator(),g=ac.createGain();o.type=type;g.gain.value=0;o.connect(g).connect(to);o.start();return {f:o.frequency,g:g.gain};};
   motor={lp:lp.frequency,a:osc('sawtooth',lp),b:osc('sawtooth',lp),c:osc('triangle',master),d:osc('sine',master),n:loop('bandpass',260,0.6).gain};}
 /* 柴油引擎與馬達的持續聲音；蒸汽火車沒有。rev 是引擎轉速，比油門慢半拍 */

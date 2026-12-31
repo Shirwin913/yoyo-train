@@ -1,4 +1,4 @@
-/* 小鎮的大型物件：路燈、行道樹、市集攤位、噴泉、教堂、城堡岩盤 */
+/* 小鎮的大型物件：路燈、行道樹、市集攤位、噴泉、教堂 */
 'use strict';
 
 /* 鑄鐵路燈 */
@@ -100,15 +100,4 @@ function churchHQ(A, W, x, y, z, ry, wl, tr) {
   { const G = turned(A, 0, 0.75, 11.27, 0), g = turned(W, 0, 0.75, 11.27, 0), D = { x: 0, y: 0, w: 2.1, h: 3.4, rise: 1.05 };
     G(as(SK.plaster, plate(openingPts(3.1, 4.0, 1.55), [openingPts(2.1, 3.4, 1.05)], 0.34)), tr, 0, 0, -0.12); doubleDoor(G, g, D, 0x5a3f2a, 0x4f3220, tr);
     for (let i = 0; i < 4; i++) A(as(SK.stone, RB(4.2 + i * 0.5, 0.2, 0.42 + i * 0.36, 0.03)), 0xaaa08e, 0, 0.62 - i * 0.18, 11.5 + i * 0.18); }
-}
-
-/* 城堡腳下的岩盤 */
-function castleRock(x, y, z, s) {
-  const rnd = mulberry32(seed ^ 5113), rock = [];
-  for (let i = 0; i < 34; i++) {
-    const a = i * 2.4, r = (i < 20 ? 20.5 : 26) * s * (0.92 + rnd() * 0.2), X = x + Math.cos(a) * r, Z = z + Math.sin(a) * r, w = (5 + rnd() * 6) * s, top = Math.min(y - 1.5 * s, terrainH(X, Z) + w * 0.3);
-    dummy.position.set(X, top - w * 0.35, Z); dummy.rotation.set(rnd() * 0.4 - 0.2, rnd() * 6.28, rnd() * 0.4 - 0.2); dummy.scale.set(w, w * (0.9 + rnd() * 0.5), w * (0.7 + rnd() * 0.4)); dummy.updateMatrix();
-    rock.push([dummy.matrix.clone(), new THREE.Color(0x8b8780).multiplyScalar(0.78 + rnd() * 0.34)]);
-  }
-  dummy.rotation.set(0, 0, 0); flushIM(rock, cragGeometry, cliffMat, true, null, 0);
 }

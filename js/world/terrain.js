@@ -2,7 +2,7 @@
 'use strict';
 
 /* 地形網格建好後的查詢表。樹與草直接貼著網格，不會浮起來或陷下去 */
-const GROUND={size:3400,seg:560,y:null,n:null,cut:null};
+const GROUND={size:3400,seg:560,y:null,n:null,cut:null,mesh:null,taken:null};
 function groundCell(x,z){
   const G=GROUND,i=Math.round((x/G.size+0.5)*G.seg),j=Math.round((z/G.size+0.5)*G.seg);
   return i<0||j<0||i>G.seg||j>G.seg?-1:j*(G.seg+1)+i;
@@ -10,6 +10,7 @@ function groundCell(x,z){
 function groundSteep(x,z){const q=groundCell(x,z);return q<0?1:1-GROUND.n[q*3+1];}
 function groundNormal(x,z,v){const q=Math.max(0,groundCell(x,z))*3;return v.set(GROUND.n[q],GROUND.n[q+1],GROUND.n[q+2]);}
 function groundY(x,z){
+  const crag=cragY(x,z);if(crag!==null)return crag; /* 山崖的細網格，見 crags.js */
   const h=coarseY(x,z);if(!recut(x,z))return h;
   nearest(x,z);const m=cutMargin();return m<0?h:lerp(h,terrainH(x,z),smooth(0,9,m)); /* 洞口附近另外鋪了細網格，見 tunnels.js */
 }
@@ -130,15 +131,17 @@ const alpineLight=(()=>{
     }`;
   function apply(sh,point){
     sh.uniforms.alpineMap={value:map};sh.uniforms.mountainSun={value:sunDir};
-    sh.vertexShader=code+sh.vertexShader.replace('#include <fog_vertex>',`
+    const plant=point!=='vTpP';if(plant)Object.assign(sh.uniforms,SITE_LIGHT.U); /* 樹和岩塊用簡單的影子，地形的在下面另外加 */
+    sh.vertexShader=code+(plant?'varying vec3 siteP;\n':'')+sh.vertexShader.replace('#include <fog_vertex>',`
       mountainLight=vec2(1.,0.);
       if(max(abs(gl_Position.x),abs(gl_Position.y))<gl_Position.w*1.12+22.)
         mountainLight=ridgeLight(${point});
+      ${plant?`siteP=${point}+vec3(0.,1.5,0.);`:''}
       #include <fog_vertex>`);
     // 山谷裡氣霧較厚，峰頂上方的空氣較清澈。
-    sh.fragmentShader='#define ALPINE_FOG\nvarying vec2 mountainLight;\n'+sh.fragmentShader.replace(
+    sh.fragmentShader='#define ALPINE_FOG\nvarying vec2 mountainLight;\n'+(plant?SITE_LIGHT.SHADE+'varying vec3 siteP;\n':'')+sh.fragmentShader.replace(
       '#include <aomap_fragment>',`#include <aomap_fragment>
-        reflectedLight.directDiffuse*=mountainLight.x;
+        reflectedLight.directDiffuse*=mountainLight.x${plant?'*siteShade(siteP)':''};
         reflectedLight.directSpecular*=mountainLight.x;
         reflectedLight.indirectDiffuse*=mix(vec3(0.85,0.92,1.0),vec3(1.),mountainLight.x)
           *clamp(1.-0.72*mountainLight.y,0.62,1.09);`);
@@ -149,6 +152,7 @@ const alpineLight=(()=>{
 /* 每個像素依坡度與高度決定是草、土石、岩壁還是積雪。岩石的起伏由法線表現，遠看也不會變平。
    landA：峽谷、山區、集水量、路基的比重 */
 const LAND_GLSL=`
+float nook=length(vTpN);nook=nook>1.3?nook*0.25:1.; /* 山崖的岩縫有多深，見 crags.js */
 vec3 tn=normalize(vTpN);vec3 bw=triWeights(tn);
 float away=length(vViewPosition),steep=1.-tn.y;
 float wall=smoothstep(0.30,0.55,steep);vec2 face=mix(vTpP.xz,bw.x>bw.z?vTpP.zy:vTpP.xy,step(0.42,steep));
@@ -169,6 +173,7 @@ if(rock>0.003||vTpP.y>60.){
   float a=reliefAt(block*vec3(0.0068,0.0041,0.0068),bw,g),b=reliefAt(vTpP*0.026+0.31,bw,g2);chip=reliefAt(vTpP*0.17+0.62,bw,g3);
   g.xz+=vec2(0.36,-0.21)*g.y;
   g=g*1.12+g2*0.68+g3*0.55*exp(-away/220.);
+  float close=exp(-away/70.);if(close>0.06){vec3 g4=vec3(0.);float grit=reliefAt(vTpP*0.71+0.17,bw,g4);g+=g4*0.62*close;chip=mix(chip,chip*0.55+grit*0.45,close);}
   g-=dot(g,tn)*tn;rockN=normalize(tn-g);
   cavity=a*0.51+b*0.31+chip*0.18;
 }
@@ -199,7 +204,7 @@ granite=mix(granite,vec3(0.066,0.070,0.074),smoothstep(0.55,0.80,streak)*0.50);
 granite=mix(granite,vec3(0.088,0.098,0.050),smoothstep(0.55,0.95,rockN.y)*(1.-smoothstep(80.,150.,vTpP.y))*0.45);
 vec3 sand=diffuseColor.rgb*vec3(0.95,0.82,0.70)*clamp(0.98+(strata-0.64)*1.7-seam*0.41,0.36,1.4)*(1.+1.1*(ledge-0.58));
 vec3 stone=mix(granite,sand,max(canyon,redRock*step(0.05,canyon)));
-stone*=clamp(0.30+1.35*cavity+0.30*(chip-0.5)+0.22*(streak-0.6),0.22,1.5);
+stone*=clamp(0.30+1.35*cavity+0.30*(chip-0.5)+0.22*(streak-0.6),0.22,1.5)*nook*mix(0.8,nook,0.5);
 float slope=max(rock,canyon*smoothstep(0.05,0.16,steep));
 land=mix(land,stone,slope);
 /* 沖蝕溝上段露出潮暗岩石，坡腳堆積淺色碎石。雪舌沿匯流方向向下延伸。 */
@@ -207,6 +212,9 @@ float chute=smoothstep(0.33,0.86,landA.z+0.27*(mid-0.55))*alpine*(1.-canyon);
 float fan=chute*smoothstep(0.035,0.15,steep)*(1.-smoothstep(0.19,0.39,steep));
 land=mix(land,gravel*vec3(0.92,0.98,1.08),fan*0.84);
 land*=1.-chute*rock*0.26;
+/* 瀑布兩旁被水花打濕的岩壁：顏色深、長青苔 */
+float damp=smoothstep(1.05,1.75,landA.z+0.5*(mid-0.6)+0.3*(streak-0.6));
+land=mix(land,land*vec3(0.40,0.44,0.40)+vec3(0.004,0.009,0.002)*smoothstep(0.5,0.9,rockN.y),damp);
 float hollow=mountainLight.y;
 float line=178.-46.*landA.y+(macro-0.6)*63.+(mid-0.6)*21.-hollow*56.+tn.z*20.-chute*36.;
 float drift=smoothstep(line-27.,line+24.,vTpP.y)*(1.-canyon);
@@ -228,7 +236,7 @@ function terrainMaterial(){
     sh.fragmentShader='varying vec4 landA;varying vec3 vTpP,vTpN;uniform sampler2D tpTex,stoneMap,lawnMap;uniform vec2 lawnFrom;\n'+RELIEF_GLSL+sh.fragmentShader
       .replace('#include <color_fragment>','#include <color_fragment>\n'+LAND_GLSL+LAWN_GLSL)
       .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(landN,0.)).xyz);'+bumpCode(BUMP[0]));
-    alpineLight.apply(sh,'vTpP');
+    alpineLight.apply(sh,'vTpP');SITE_LIGHT.apply(sh,'vTpP','landN');
   };
   m.customProgramCacheKey=()=>'land';return m;
 }

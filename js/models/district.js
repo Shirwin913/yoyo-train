@@ -89,7 +89,7 @@ function buildDistrict(st, addHouse, okAt, homes, castleAt, rounds) {
     /* 依位置分塊，鏡頭外的就不必畫 */
     const listAt = (x, z) => { const k = Math.floor(x / 90) + ',' + Math.floor(z / 90); return layers[k] = layers[k] || { pave: [], solid: [] }; };
     for (const h of homes) if (h.side === side) lots.add({ x: h.x - Math.sin(h.rot) * 0.8 * h.s, z: h.z - Math.cos(h.rot) * 0.8 * h.s, ry: h.rot, hw: h.span, hd: 4.4 * h.s });
-    if (castleAt) lots.add({ x: castleAt[0], z: castleAt[1], ry: castleAt[2], hw: 19, hd: 29 });
+    if (castleAt) lots.add(castleAt);
 
     /* ---------- 街道網 ---------- */
     const rows = ROW.map((r, i) => Object.assign({ i, row: true, path: new Path(range(-330, 330, 3).map(u => at_(u, r.w))) }, r));

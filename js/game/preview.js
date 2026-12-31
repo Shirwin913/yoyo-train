@@ -95,6 +95,30 @@ function mountainView(){
   }
   return best;
 }
+/* 城堡和發電站：從幾個候選的位置和時段裡，挑視線沒有被山和樹擋住、陽光斜斜照到正面的組合。focus 是畫面中心，
+   ends 是建築兩端的底部，也要看得到。C 是建築的座標系，這些點都用它的座標 */
+function landmarkView(C,focus,ends,eyes){
+  const [fx,fz]=C.at(focus[0],focus[2]),fy=C.y+focus[1];let best={score:-Infinity};
+  const suns=[0.31,0.34,0.38,0.62,0.66,0.69].map(t=>{ /* 太陽的方向和 applyEnv 相同；沿著它往外走，看有沒有被山擋住 */
+    const th=(t-0.25)*Math.PI*2,d=new THREE.Vector3(Math.cos(th),Math.sin(th),0.35).normalize();let shut=0;
+    for(const up of [-16,0,16])for(let r=60;r<1100;r+=20)if(groundY(fx+d.x*r,fz+d.z*r)>fy+up+d.y*r){shut++;break;}
+    return {t,x:d.x,z:d.z,shut:shut/3,low:1-d.y};
+  });
+  eyes.forEach(([X,Y,Z],i)=>{
+    const [x,z]=C.at(X,Z),y=Math.max(C.y+Y,groundY(x,z)+3);let clear=0,worst=1;
+    for(const p of [focus,...ends])for(let t=0,[tx,tz]=C.at(p[0],p[2]);t<0.75;t+=0.05){
+      const px=lerp(x,tx,t),pz=lerp(z,tz,t),h=lerp(y,C.y+p[1],t),gap=clamp((h-groundY(px,pz)-canopy.cover(px,pz)*14)/5,-2,1),pier=trackDist(px,pz)<12&&(nearest(px,pz),TUL[NT_i]<0.1&&TP[NT_i*3+1]>h-8)?-2:1;
+      clear+=gap/(1+ends.length);worst=Math.min(worst,gap,pier); /* 山和鐵道橋都不能擋在前面 */
+    }
+    const l=Math.hypot(x-fx,z-fz);
+    for(const s of suns){
+      const lit=(s.x*(x-fx)+s.z*(z-fz))/l/Math.hypot(s.x,s.z),score=clear+worst*12-i*0.7+7*(s.low*0.7-Math.abs(lit-0.6)-1.6*s.shut);
+      if(score>best.score)best={score,t:s.t,d:new THREE.Vector3(x-fx,y-fy,z-fz)};
+    }
+  });
+  photoFocus=new THREE.Vector3(fx,fy,fz);orbitDist=best.d.length();orbitPitch=Math.asin(best.d.y/orbitDist);
+  return {yaw:Math.atan2(best.d.x,best.d.z),t:best.t};
+}
 function previewSite(site){
   if(started)return;
   previewing=true;
@@ -108,6 +132,9 @@ function previewSite(site){
   $('tour').querySelector('[data-site="canyon"]').disabled=!canyonView;
   $('tour').querySelector('[data-site="city"]').disabled=!cityView;
   const hill=HILL.view;$('tour').querySelector('[data-site="hill"]').disabled=!hill;
+  const keep=KEEP.view,power=HYDRO.view;
+  $('tour').querySelector('[data-site="castle"]').disabled=!keep;
+  $('tour').querySelector('[data-site="power"]').disabled=!power;
   photoFocus=null;photoStill=true;
   if(site==='town'){
     const sc=stations[0].sc,p=frameAt(sc+3,36.5),eye=frameAt(sc-37,21);
@@ -123,6 +150,10 @@ function previewSite(site){
     const near=hill.side<0,wide=camera.aspect>1.05,[X0,V0,X1,V1,ey]=hillEye(hill),[ex,ez]=hillAt(hill,X0,V0),[fx,fz]=hillAt(hill,X1,V1);
     const d=new THREE.Vector3(ex-fx,0,ez-fz);photoFocus=new THREE.Vector3(fx,hill.y+(near?11.5:13),fz);d.y=ey-photoFocus.y;sHead=hill.st.stopS;
     light={yaw:Math.atan2(d.x,d.z),t:0.738};orbitDist=d.length();orbitPitch=Math.asin(d.y/orbitDist);lens=wide?56:74;
+  }else if(site==='castle'&&keep){
+    light=landmarkView(keep,[0,36,0],[[-44,16,30],[44,16,30]],[[-60,10,158],[60,10,158],[-30,16,176],[96,18,150],[-96,18,150],[64,44,190],[-64,44,190],[120,50,170],[-120,50,170],[20,60,210],[80,84,190]]);sHead=stations[0].stopS;lens=camera.aspect>1.05?48:70;
+  }else if(site==='power'&&power){
+    const e=power.side;light=landmarkView(power,[e*30,Math.min(32,power.drop*0.5),-8],[[-e*30,8,8],[e*20,8,8],[e*62,8,8]],[[-e*6,20,98],[e*18,18,100],[e*44,16,96],[-e*24,26,92],[e*74,22,96],[e*6,38,114],[e*44,36,112],[-e*22,50,84],[e*86,26,88],[e*8,16,78],[e*50,15,78],[e*24,58,102],[e*52,62,96],[-e*12,66,92],[e*30,86,102],[e*28,14,62],[e*56,11,38],[e*36,10,34],[-e*52,16,34]]);sHead=stations[0].stopS;lens=camera.aspect>1.05?55:76;
   }else if(site==='canyon'&&canyonView&&canyonView.town){ // 西部小鎮：火車從鎮前經過
     const {along,side,dist}=canyonView,p=frameAt(along+4,side*dist*0.66);
     photoFocus=new THREE.Vector3(p.x,groundY(p.x,p.z)+3.2,p.z);sHead=along-14;
@@ -159,7 +190,7 @@ function previewSite(site){
   for(const button of $('tour').querySelectorAll('[data-site]'))
     button.setAttribute('aria-pressed',String(button.dataset.site===site));
   for(const p of smoke)p.s.visible=false;
-  if(site!=='hill')orbitDist*=Math.max(1,1.45/camera.aspect);
+  if(!['hill','castle','power'].includes(site))orbitDist*=Math.max(1,1.45/camera.aspect);
   if(site==='station'&&orbitDist>22){orbitDist=22;lens=58;} /* 直式畫面改用廣角，再往後退會被對街的屋頂擋住 */
   placeTrain();setView(0);lastZone=-1;
   camera.fov=lens;camera.updateProjectionMatrix(); /* 長鏡頭：遠山顯得更高，車身不變形 */

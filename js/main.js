@@ -3,10 +3,10 @@
 
 /* ================= main loop ================= */
 const auroraMat=new THREE.ShaderMaterial({uniforms:{t:{value:0},op:{value:0}},vertexShader:'varying vec2 vU;uniform float t;void main(){vU=uv;vec3 p=position;p.z+=sin(uv.x*9.0+t*0.4)*60.0+sin(uv.x*23.0-t*0.7)*20.0;gl_Position=projectionMatrix*modelViewMatrix*vec4(p,1.0);}',
-  fragmentShader:'varying vec2 vU;uniform float t,op;void main(){float a=pow(1.0-vU.y,1.4)*smoothstep(0.0,0.12,vU.y)*(0.55+0.45*sin(vU.x*40.0+t*1.3+sin(vU.x*7.0+t)*3.0));a*=smoothstep(0.0,0.12,vU.x)*(1.0-smoothstep(0.88,1.0,vU.x));vec3 c=mix(vec3(0.2,1.0,0.55),vec3(0.7,0.35,1.0),vU.y);gl_FragColor=vec4(c*a*op,1.0);}',
+  fragmentShader:'varying vec2 vU;uniform float t,op;void main(){float a=pow(max(1.0-vU.y,0.0),1.4)*smoothstep(0.0,0.12,vU.y)*(0.55+0.45*sin(vU.x*40.0+t*1.3+sin(vU.x*7.0+t)*3.0));a*=smoothstep(0.0,0.12,vU.x)*(1.0-smoothstep(0.88,1.0,vU.x));vec3 c=mix(vec3(0.2,1.0,0.55),vec3(0.7,0.35,1.0),vU.y);gl_FragColor=vec4(c*a*op,1.0);}',
   transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,fog:false,side:THREE.DoubleSide});const aurora=new THREE.Mesh(new THREE.PlaneGeometry(2800,700,96,1),auroraMat);aurora.position.set(0,1050,-1500);skyGroup.add(aurora);let auroraOp=0;
 const rainbow=new THREE.Group();[0xff4b4b,0xffa53b,0xffef5a,0x6be36b,0x5ab0ff,0x6a6aff,0xb36bff].forEach((c,i)=>{rainbow.add(new THREE.Mesh(new THREE.RingGeometry(560-i*9,569-i*9,64,1,0,Math.PI),new THREE.MeshBasicMaterial({color:c,transparent:true,opacity:0,depthWrite:false,fog:false,side:THREE.DoubleSide,blending:THREE.AdditiveBlending})));});scene.add(rainbow);
-function updScenery(dt){WATER_TEX.offset.x=(WATER_TEX.offset.x+dt*0.004)%1;WATER_TEX.offset.y=(WATER_TEX.offset.y+dt*0.0025)%1;baseNR(camera.position.x,camera.position.z);auroraOp=lerp(auroraOp,smooth(0.55,0.9,nightF)*(1-rainAmt)*smooth(0.25,0.65,NORD),1-Math.exp(-dt*1.5));auroraMat.uniforms.op.value=auroraOp*1.15;auroraMat.uniforms.t.value=elapsed;aurora.visible=auroraOp>0.01;fallTex.offset.y=((fallTex.offset.y-dt*1.4)%1+1)%1;for(const f of falls)f.mist.forEach((m,i)=>m.scale.setScalar(9+Math.sin(elapsed*1.3+i)*2));mistMat.opacity=0.3*(0.4+0.6*dayF);foamMat.color.copy(fallMat.color);fallMat.color.setScalar((0.10+0.85*dayF)*(1-0.3*rainAmt));
+function updScenery(dt){WATER_TEX.offset.x=(WATER_TEX.offset.x+dt*0.004)%1;WATER_TEX.offset.y=(WATER_TEX.offset.y+dt*0.0025)%1;baseNR(camera.position.x,camera.position.z);auroraOp=lerp(auroraOp,smooth(0.55,0.9,nightF)*(1-rainAmt)*smooth(0.25,0.65,NORD),1-Math.exp(-dt*1.5));auroraMat.uniforms.op.value=auroraOp*1.15;auroraMat.uniforms.t.value=elapsed;aurora.visible=auroraOp>0.01;FLOW_T.value=elapsed;
   if(flies){flyMat.opacity=smooth(0.45,0.9,nightF)*(1-rainAmt);if(flyMat.opacity>0.01){const p=flies.geometry.attributes.position,b=flies.userData.base;for(let i=0;i<p.count;i++){p.array[i*3]=b[i*3]+Math.sin(elapsed*0.6+i*1.7)*0.8;p.array[i*3+1]=b[i*3+1]+Math.sin(elapsed*0.9+i)*0.5;p.array[i*3+2]=b[i*3+2]+Math.cos(elapsed*0.5+i*2.3)*0.8;}p.needsUpdate=true;}}
   if(rainbowT>0)rainbowT-=dt;const ro=Math.min(1,rainbowT/6)*dayF*(1-rainAmt*0.7)*0.12;rainbow.visible=ro>0.005;if(rainbow.visible){rainbow.position.set(camera.position.x-sunDir.x*1100,camera.position.y-60,camera.position.z-sunDir.z*1100);rainbow.lookAt(camera.position.x,camera.position.y-60,camera.position.z);rainbow.children.forEach(m=>m.material.opacity=ro);}}
 let last=performance.now(),uiT=0,elapsed=0;
@@ -59,6 +59,7 @@ function frameBody(now){let dt=(now-last)/1000;last=now;dt=clamp(dt,0,0.05);elap
   updMotor(dt);
   if(ac){for(let k=0;k<axleOffsets.length;k++){const j=Math.floor((sHead-axleOffsets[k])/18);if(j!==lastJoint[k]){lastJoint[k]=j;if(speed>1)clack((0.05+Math.min(0.12,speed/200))*(view===2?1.4:1)*(1+locoTun*0.6),BR[idxOf(sHead-axleOffsets[k])]>0.5);}}
     const wv=muted?0:clamp(0.015+speed/28*0.14,0,0.2)*(view===1?1.5:1)*(1+locoTun*1.5);windG.gain.setTargetAtTime(wv,ac.currentTime,0.3);rainG.gain.setTargetAtTime(muted?0:rainAmt*0.22*(1-camTun),ac.currentTime,0.5);
+    const roar=falls.reduce((m,f)=>Math.max(m,1/(1+((camera.position.x-f.x)**2+(camera.position.z-f.z)**2)/2500)),0);fallG.gain.setTargetAtTime(muted?0:roar*0.3*(1-camTun),ac.currentTime,0.5); /* 靠近瀑布聽得到水聲 */
     birdT-=dt;if(birdT<0){birdT=3+Math.random()*8;if(dayF>0.6&&rainAmt<0.2&&locoTun<0.2)chirp();}}
   /* crossings */
   bellT-=dt;let ringing=false;
@@ -109,7 +110,7 @@ function frameBody(now){let dt=(now-last)/1000;last=now;dt=clamp(dt,0,0.05);elap
     drawMinimap();if(view===1&&train.kind!=='steam')drawDash();}
   if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('show');}
   if(vnT>0){vnT-=dt;if(vnT<=0)$('viewName').classList.remove('show');}
-  renderFrame();
+  SITE_LIGHT.update();renderFrame();
   if(capturePending)capturePhoto();
 }
 const routeParams=new URLSearchParams(location.search);

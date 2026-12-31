@@ -29,8 +29,7 @@ const arcBand = (R0, R1, a0, a1, t, n) => plate([...arcPts(R1, a0, a1, n), ...ar
 function stationKit() {
   const lists = { S: [], M: [], A: [], N: [], G: [], W: [], L: [], C: [], T: [], D: [] };
   /* 車站的窗裡是大廳和辦公室，不掛窗簾 */
-  const office = W => (g, ...a) => { const r = glazed(W)(g, ...a), s = r.attributes.surf; for (let i = 0; i < s.count; i++) s.setW(i, s.getW(i) + 14400); return r; };
-  const at = (f, y) => { const K = {}; for (const n in lists) K[n] = grp(lists[n], f.x, y, f.z, f.hd); K.W = office(K.W); return K; };
+  const at = (f, y) => { const K = {}; for (const n in lists) K[n] = grp(lists[n], f.x, y, f.z, f.hd); K.W = litGlass(K.W); return K; };
   return { lists, at };
 }
 /* 整組零件一起轉向：用「正面朝 +z」的方式描述每一面牆 */

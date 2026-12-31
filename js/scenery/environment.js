@@ -51,7 +51,7 @@ function applyEnvHQ(d,s,el){
   skyMat.uniforms.t.value=elapsed;skyMat.uniforms.rain.value=rainAmt;
   skyMat.uniforms.samples.value=POST.quality.level===0?16:24;
   headlight.intensity=(locoTun>0.3||nightF>0.4||rainAmt>0.5?1:0.15)*Math.max(nightF,locoTun,rainAmt*0.5)*lerp(9,4.5,locoTun);
-  const lit=smooth(0.25,0.75,nightF+rainAmt*0.3);windowMat.emissiveIntensity=lit*1.6;lampMat.emissiveIntensity=lit*4;carLampMat.emissiveIntensity=0.4+Math.max(lit,camTun)*2;CABIN.value=Math.max(lit,camTun,locoTun)*0.5;HALL_LIT.value=lit*0.36;AWNING_LIT.value=lit*0.2;awningPool.opacity=lit*0.38;
+  const lit=smooth(0.25,0.75,nightF+rainAmt*0.3);windowMat.emissiveIntensity=lit*1.6;lampMat.emissiveIntensity=lit*4;carLampMat.emissiveIntensity=0.4+Math.max(lit,camTun)*2;CABIN.value=Math.max(lit,camTun,locoTun)*0.5;HALL_LIT.value=lit*0.36;AWNING_LIT.value=lit*0.2;FLOOD.value=lit*0.62;awningPool.opacity=lit*0.38;
   const lamps=Math.max(lit,locoTun);
   loco.userData.spill.intensity=lamps*1.9;
   glassDay.value=(0.04+0.62*d)*(1-rainAmt*0.35);MIRROR.value.set(0.03+1.75*d*(1-rainAmt*0.55),inTown,lit,0);MIRROR_SUN.value.copy(sunDir);poolMat.opacity=lit*0.30;carHead.emissiveIntensity=0.12+lit*3.2;beamMat.opacity=Math.max(lit,rainAmt*0.35)*0.55;for(const m of SIGNS)m.emissiveIntensity=lit*0.42;
@@ -74,7 +74,7 @@ function snapShadow(p){
   shR.set(0,1,0).cross(sunDir).normalize();shU.copy(sunDir).cross(shR);
   const a=p.dot(shR),b=p.dot(shU);return _v.copy(p).addScaledVector(shR,Math.round(a/texel)*texel-a).addScaledVector(shU,Math.round(b/texel)*texel-b);}
 /* 需要跟著日夜調整環境光的材質 */
-const ENV_MATS=[hallMat,awningMat,hallGlass,bunMat,vcMat,trainPaint,trainMetal,trainMatte,vcMatDS,vcFlat,windowMat,glassMat,grassMat,tuftMat,swardMat,forestMat,needleMat,barkMat,leafMat,whiteMat,paintMat,plateMat,folkMat,carPaint,carDull,carChrome,carGlass,carHead,carTail,desertMat,lanternMat,skyLanternMat];
+const ENV_MATS=[castleMat,hydroMat,flowMat,foamMat,hallMat,awningMat,hallGlass,bunMat,vcMat,trainPaint,trainMetal,trainMatte,vcMatDS,vcFlat,windowMat,glassMat,grassMat,tuftMat,swardMat,forestMat,needleMat,barkMat,leafMat,whiteMat,paintMat,plateMat,folkMat,carPaint,carDull,carChrome,carGlass,carHead,carTail,desertMat,lanternMat,skyLanternMat];
 for(const m of ENV_MATS)m.userData.env0=(m.envMapIntensity||0.45)*(m===trainPaint||m===trainMetal||m===trainMatte||m===windowMat||m===glassMat||m===hallGlass?1:1.35);
 for(const m of [enginePaint,engineMetal,coachPaint,coachMetal,glossPaint,tintGlass,cabinMat]){
   m.userData.env0=m.envMapIntensity;ENV_MATS.push(m);

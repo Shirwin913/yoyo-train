@@ -2,7 +2,7 @@
 'use strict';
 
 /* 每個零件可以標上一種表面。合併成一個模型後，著色器依標記決定畫法，不必拆成很多材質 */
-const SK = { plaster: 1, brick: 2, stone: 3, wood: 4, tile: 5, iron: 6, flag: 7, sett: 8, lap: 9, board: 10, tactile: 11, match: 12, paint: 14, leaf: 15, road: 16, gravel: 17, rubble: 18, glass: 20 };
+const SK = { plaster: 1, brick: 2, stone: 3, wood: 4, tile: 5, iron: 6, flag: 7, sett: 8, lap: 9, board: 10, tactile: 11, match: 12, paint: 14, leaf: 15, road: 16, gravel: 17, rubble: 18, ashlar: 19, glass: 20, slate: 21 };
 /* 這幾種沿著零件本身的長邊取樣；其他的沿著整棟建築取樣，相鄰的牆面才接得起來 */
 const OWN_GRAIN = new Set([SK.wood, SK.iron, SK.paint, SK.leaf, SK.glass]);
 
@@ -221,6 +221,26 @@ if (kind == 0) {
   float top = smoothstep(-0.05, 0.22, sqrt(d2) - sqrt(d1)), seen = 1.0 - smoothstep(0.006, 0.026, foot), grit = SKIN(sp / 0.9, 0.0, 1.0 / 0.9).b, heap = SKIN(sp.yx / 3.7, 0.0, 1.0 / 3.7).b;
   diffuseColor.rgb *= (0.62 + 0.30 * blot + 0.42 * heap) * mix(0.42 + 0.72 * grit, (0.45 + 0.55 * top) * (0.52 + 0.70 * tone + 1.1 * (lean.x + lean.y)), seen);
   tpV = (top * 0.010 + (lean.x + lean.y) * 0.022) * seen + heap * 0.012; gloss = 0.93;
+} else if (kind == 19) { /* 大塊方石砌的城牆：每塊深淺不同，有補過的地方、雨水沖出的黑痕和牆腳的青苔。離得遠也看得出一塊塊石頭 */
+  float row = floor(sp.y / 0.45), len = 0.70 + 0.74 * cellHash(vec2(row, 5.0)), u = sp.x / len + 3.7 * cellHash(vec2(row, 9.0)); vec2 id = vec2(floor(u), row), q = vec2(fract(u) * len, sp.y - row * 0.45);
+  float h1 = cellHash(id), h2 = cellHash(id + 41.0), edge = min(min(q.x, len - q.x), min(q.y, 0.45 - q.y)), seen = 1.0 - smoothstep(0.16, 0.60, foot), near = 1.0 - smoothstep(0.03, 0.15, foot);
+  float joint = (1.0 - smoothstep(0.006, 0.026 + foot * 0.8, edge + 0.010 * spot)) * near; vec4 t = SKIN(sp / 1.9, 0.0, 1.0 / 1.9);
+  float big = (BLOB(sp * 0.0127 + 0.41, 0.0127) - 0.64) * 2.6, run = textureGrad(tpTex, vec2(sp.x * 0.17 + 0.2, sp.y * 0.0105), gx * vec2(0.17, 0.0105), gy * vec2(0.17, 0.0105)).g, thin = textureGrad(tpTex, vec2(sp.x * 0.61, sp.y * 0.024), gx * vec2(0.61, 0.024), gy * vec2(0.61, 0.024)).g;
+  vec3 c = diffuseColor.rgb * (0.80 + 0.34 * t.r) * mix(1.0, 0.80 + 0.40 * h1, seen);
+  c *= mix(vec3(1.0), mix(vec3(0.94, 0.98, 1.03), vec3(1.08, 0.99, 0.87), h2), seen) * mix(vec3(1.0), vec3(0.72, 0.69, 0.67), seen * step(0.95, h2));
+  c *= mix(vec3(0.70, 0.71, 0.72), vec3(1.10, 1.06, 0.99), smoothstep(-0.75, 0.70, big + 0.55 * blot)); /* 大片大片的深淺：受潮發黑和曬得發白的地方 */
+  c *= 1.0 - 0.42 * smoothstep(0.63, 0.80, run) - 0.24 * smoothstep(0.62, 0.80, thin);
+  c = mix(c, c * vec3(1.04, 0.90, 0.64), smoothstep(0.25, 0.85, spot * 0.6 + blot * 0.7) * 0.45); /* 地衣 */
+  float low = smoothstep(2.5, -15.0, high + 5.0 * blot); c *= mix(vec3(1.0), vec3(0.62, 0.66, 0.54), low); c *= 1.0 - 0.46 * joint;
+  diffuseColor.rgb = c; tpV = ((1.0 - joint) * 0.013 + h1 * 0.012) * near + t.r * 0.008; wall = 1.0;
+} else if (kind == 21) { /* 石板瓦：一片壓一片，下緣有影子；雨水帶下一道道淺痕 */
+  float row = floor(sp.y / 0.27), u = sp.x / 0.31 + 0.5 * mod(row, 2.0) + 0.16 * cellHash(vec2(row, 3.0)), fu = fract(u), fy = sp.y / 0.27 - row; vec2 id = vec2(floor(u), row);
+  float h1 = cellHash(id), h2 = cellHash(id + 23.0), seen = 1.0 - smoothstep(0.10, 0.36, foot), near = 1.0 - smoothstep(0.03, 0.13, foot), gap = 1.0 - smoothstep(0.0, 0.05 + foot, min(fu, 1.0 - fu)); vec4 t = SKIN(sp / 1.3, 0.0, 1.0 / 1.3);
+  float big = (BLOB(sp * 0.021 + 0.17, 0.021) - 0.64) * 2.6, run = textureGrad(tpTex, vec2(sp.x * 0.31, sp.y * 0.017), gx * vec2(0.31, 0.017), gy * vec2(0.31, 0.017)).g;
+  vec3 c = diffuseColor.rgb * mix(1.0, 0.62 + 0.72 * h1, seen) * mix(vec3(1.0), mix(vec3(0.90, 1.0, 1.12), vec3(1.14, 1.0, 0.90), h2), seen) * (0.94 + 0.16 * big + 0.12 * blot) * (0.84 + 0.32 * t.r);
+  c *= 1.0 - near * max(0.55 * smoothstep(0.78, 1.0, fy), 0.5 * gap); c *= 1.0 + 0.34 * smoothstep(0.66, 0.82, run) - 0.24 * smoothstep(0.62, 0.50, run);
+  c = mix(c, vec3(0.13, 0.135, 0.062) * (0.6 + 0.8 * t.b), 0.6 * smoothstep(0.42, 0.95, blot + 0.5 * spot + 0.3 * (t.b - 0.5)));
+  diffuseColor.rgb = c; tpV = ((1.0 - fy) * 0.017 + h1 * 0.007 - gap * 0.008) * near + t.r * 0.003; gloss = 0.66 + 0.18 * h2;
 } else if (kind == 15) {
   diffuseColor.rgb *= 0.9 + 0.2 * spot; gloss = 0.7;
 } else { /* 上漆的木作：窗框、門框 */
@@ -232,7 +252,7 @@ if (kind == 0) {
 }
 if (kind > 0) {
   /* 牆腳返潮與雨水往下流的痕跡 */
-  float damp = wall * (1.0 - smoothstep(0.15, 1.5, high - 0.5 * blot));
+  float damp = kind == 19 ? 0.0 : wall * (1.0 - smoothstep(0.15, 1.5, high - 0.5 * blot));
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.60, 0.59, 0.47), damp * 0.62);
   float drip = texture2D(tpTex, vec2(sp.x * 2.7 + 0.31, sp.y * 0.085)).g;
   diffuseColor.rgb *= 1.0 - wall * (0.20 * smoothstep(0.62, 0.80, streak) + 0.10 * smoothstep(0.66, 0.82, drip));
@@ -241,7 +261,7 @@ if (kind > 0) {
     diffuseColor.rgb *= 1.0 - soot * (0.30 + 0.35 * smoothstep(0.58, 0.76, drip));
   }
   /* 線腳、窗台朝上的面積了灰塵和青苔 */
-  float ledge = kind == 1 || kind == 3 ? smoothstep(0.55, 0.92, vTpN.y) * step(high, 8.9) : 0.0;
+  float ledge = kind == 1 || kind == 3 || kind == 19 ? smoothstep(0.55, 0.92, vTpN.y) * step(high, 8.9) : 0.0;
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.58, 0.57, 0.47), ledge * clamp(0.62 + 0.9 * spot, 0.0, 1.0));
   float flat_ = smoothstep(0.35, 0.9, vTpN.y) * rainWet;
   diffuseColor.rgb *= 1.0 - 0.36 * max(flat_, rainWet * wall * 0.45);
@@ -277,6 +297,7 @@ vcMat.onBeforeCompile = sh => {
     ${HOUSE_TONES}${MIRROR_GLSL}
     float cellHash(vec2 c) { vec3 p = fract(vec3(c.xyx) * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
     #define SKIN(uv, layer, k) textureGrad(skinTex, vec3(uv, layer), gx * (k), gy * (k))
+    #define BLOB(uv, k) textureGrad(tpTex, uv, gx * (k), gy * (k)).g
   ` + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + SKIN_HQ)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gloss;')
     .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = steel;')
@@ -369,6 +390,8 @@ const glassDay = { value: 0.3 };
 }
 /* 替窗戶清單裡的每一片標上玻璃 */
 const glazed = W => (g, ...a) => W(g.userData.skin === undefined ? as(SK.glass, g) : g, ...a);
+/* 車站和廠房的窗：編號加 900，沒有窗簾，燈都亮著 */
+const litGlass = W => (g, ...a) => { const r = glazed(W)(g, ...a), s = r.attributes.surf; for (let i = 0; i < s.count; i++) s.setW(i, s.getW(i) + 14400); return r; };
 
 /* 沿著軌道延伸的長條：月台、棚頂、街道。rows 由左到右描述剖面，每一列到下一列是一條帶子：
    {o 離軌道的距離, y 高度, c 顏色, k 表面, h 離地高度}；c 沒填就留空 */

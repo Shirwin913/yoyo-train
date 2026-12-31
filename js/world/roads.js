@@ -2,11 +2,11 @@
    大街、城區街道、平交道和野外道路都登記在 NET；地圖蓋好後一起算出車子繞行的路線，路就不會斷在半路 */
 'use strict';
 
-/* discs 是圓環（把幾條路接在一起的地方），edges 是兩個路口之間的一段路 */
-const NET = { discs: [], edges: [], roads: [] };
+/* discs 是圓環（把幾條路接在一起的地方），edges 是兩個路口之間的一段路，lanes 是山路（lanes.js） */
+const NET = { discs: [], edges: [], roads: [], lanes: [] };
 /* 野外道路的平面圖：2 公尺一格，記錄離路中央多遠（單位 0.1 公尺） */
 const ROAD_MAP = { n: 1400, cell: 2, d: null };
-function resetNet() { NET.discs.length = NET.edges.length = NET.roads.length = 0; ROAD_MAP.d = null; }
+function resetNet() { NET.discs.length = NET.edges.length = NET.roads.length = NET.lanes.length = 0; ROAD_MAP.d = null; }
 /* 這一點是不是在野外道路上；m 是路肩外再多留的寬度 */
 function onRoad(x, z, m) {
   const M = ROAD_MAP; if (!M.d) return false; const i = Math.floor(x / M.cell) + M.n / 2, j = Math.floor(z / M.cell) + M.n / 2;
@@ -64,8 +64,8 @@ function wayGrid(houses) {
   return { h, cost };
 }
 const WAY_STEP = [[1, 0], [0, 1], [1, 1], [1, -1], [2, 1], [1, 2], [2, -1], [1, -2]].flatMap(([a, b]) => [[a, b], [-a, -b]]);
-/* 從 starts 出發，找到最便宜的 goals。兩者都是 [{k: 格子, c: 起步的代價, ...}] */
-function findWay({ h, cost }, starts, goals, most) {
+/* 從 starts 出發，找到最便宜的 goals。兩者都是 [{k: 格子, c: 起步的代價, ...}]；steep 是能爬的最大坡度 */
+function findWay({ h, cost }, starts, goals, most, steep = 0.15) {
   const N = WAY.n, best = new Float32Array(N * N).fill(1e9), from = new Int32Array(N * N).fill(-1), aim = new Map(), heap = [], first = new Map();
   const push = (k, d) => { heap.push([d, k]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
   const pop = () => { const t = heap[0], e = heap.pop(); if (heap.length) { heap[0] = e; let i = 0; for (;;) { let m = i; for (const c of [2 * i + 1, 2 * i + 2]) if (c < heap.length && heap[c][0] < heap[m][0]) m = c; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return t; };
@@ -79,8 +79,8 @@ function findWay({ h, cost }, starts, goals, most) {
     for (const [a, b] of WAY_STEP) {
       const i = x + a, j = z + b; if (i < 1 || j < 1 || i >= N - 1 || j >= N - 1) continue; const m = j * N + i; if (!cost[m]) continue;
       if (Math.abs(a) + Math.abs(b) > 1 && (!cost[(z + Math.sign(b)) * N + x + (Math.abs(b) > Math.abs(a) ? 0 : Math.sign(a))] || !cost[(z + (Math.abs(a) > Math.abs(b) ? 0 : Math.sign(b))) * N + x + Math.sign(a)])) continue;
-      const len = Math.hypot(a, b) * WAY.cell, up = Math.abs(h[m] - h[k]) / len; if (up > 0.15) continue;
-      const v = d + len * (cost[m] + cost[k]) / 2 * (1 + (up / 0.075) ** 2); if (v < best[m]) { best[m] = v; from[m] = k; push(m, v); }
+      const len = Math.hypot(a, b) * WAY.cell, up = Math.abs(h[m] - h[k]) / len; if (up > steep) continue;
+      const v = d + len * (cost[m] + cost[k]) / 2 * (1 + (2 * up / steep) ** 2); if (v < best[m]) { best[m] = v; from[m] = k; push(m, v); }
     }
   }
   if (!win) return null; const cells = []; let k = win.k; while (k >= 0) { cells.push(k); if (first.has(k) && from[k] < 0) break; k = from[k]; }

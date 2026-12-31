@@ -38,7 +38,7 @@ function buildLawn(houses) {
 /* 接在地表著色的最後：均勻的短草，一道深一道淺的割痕，近看有細細的草尖。
    割痕是草往兩邊倒造成的，所以遠看、斜看才明顯，腳邊反而看不太出來 */
 const LAWN_GLSL = `
-vec4 mown=texture2D(lawnMap,(vTpP.xz-lawnFrom)*${(1 / (LAWN.n * LAWN.cell)).toFixed(8)});
+vec2 mownAt=(vTpP.xz-lawnFrom)*${(1 / (LAWN.n * LAWN.cell)).toFixed(8)},mownRim=abs(mownAt-0.5);vec4 mown=texture2D(lawnMap,mownAt);mown.r*=smoothstep(0.499,0.485,max(mownRim.x,mownRim.y)); /* 圖的邊緣淡掉，外面才不會被拉成一條綠帶 */
 float nap=texture2D(tpTex,vTpP.xz*2.3).g,pile=texture2D(tpTex,vTpP.zx*0.71).g,close=exp(-away/26.);
 vec3 carpet=vec3(0.100,0.162,0.045)*mix(vec3(0.92,0.97,0.86),vec3(1.08,1.03,1.10),mown.b);
 carpet*=1.+(mown.g-0.5)*mix(0.44,0.24,close)+(macro-0.6)*0.22;

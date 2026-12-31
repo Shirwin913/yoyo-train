@@ -6,7 +6,8 @@
 const WEST = { lots: [], sites: [], weeds: [], mesh: null, view: null, pumps: [], fires: [], birds: [], roofs: [], flock: null };
 function resetWest() { for (const k of ['lots', 'sites', 'weeds', 'pumps', 'fires', 'birds', 'roofs']) WEST[k].length = 0; WEST.mesh = WEST.view = WEST.flock = null; }
 function onWest(x, z, m) { for (const r of WEST.lots) { const dx = x - r.x, dz = z - r.z; if (Math.abs(dx) < r.r + m && Math.abs(dz) < r.r + m && Math.abs(dx * r.c - dz * r.s) < r.hw + m && Math.abs(dx * r.s + dz * r.c) < r.hd + m) return true; } return false; }
-function westLot(x, z, ry, hw, hd) { WEST.lots.push({ x, z, c: Math.cos(ry), s: Math.sin(ry), hw, hd, r: Math.hypot(hw, hd) }); }
+/* rock 是山崖上的場地：城堡、發電站和瀑布，緊鄰著就是岩壁 */
+function westLot(x, z, ry, hw, hd, rock) { WEST.lots.push({ x, z, c: Math.cos(ry), s: Math.sin(ry), hw, hd, r: Math.hypot(hw, hd), rock }); }
 
 /* ---------- 動物與小東西的模型 ---------- */
 /* 沿著 yz 平面上的路徑長出來的身體。每一圈是 [z, y, 半寬, 半高]；t0、t1 只取一部分角度（馬鞍墊） */

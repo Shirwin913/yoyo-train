@@ -88,6 +88,10 @@ function boreLine(off, n, foot) {
   for (let i = 0; i <= n; i++) { const a = i / n * Math.PI; P.push([Math.cos(a) * R, BORE.spring + Math.sin(a) * R]); }
   P.push([-R, 2.5], [-R + 0.12, 1.0], [-R + 0.28, foot === undefined ? -0.75 : foot]); return P;
 }
+/* 掛在洞口上的牌子。每張地圖重做，換地圖時跟著釋放 */
+function portalSign(t, f, hd, y, z) {
+  t.position.set(f.x + z * Math.sin(hd), f.y + y, f.z + z * Math.cos(hd)); t.rotation.y = hd; t.material.userData.keep = false; world.add(t);
+}
 const TUNNEL_NAMES = ['白雲', '長嶺', '鹿角', '回聲', '松風', '石門', '星見', '青嵐', '月影', '龍背', '赤壁', '雪谷', '鷹嘴', '響泉', '北斗', '晴空'];
 
 /* 洞門。g：+1 是里程小的那一端；style：0 花崗岩、1 紅磚、2 砂岩加木造棚架 */
@@ -110,7 +114,7 @@ function portalHouse(s0, g, style, zone, title, rnd) {
   P(cut, RB(10.7, 0.36, T + 0.5, 0.05), trim, 0, 9.16, 0); P(cut, RB(10.7, 0.14, T + 0.32, 0.03), trim, 0, 8.9, 0);
   P(bk, RB(10.7, 1.0, T - 0.3, 0.02), body, 0, 9.84, 0); P(cut, RB(10.72, 0.24, T + 0.1, 0.05), trim, 0, 10.45, 0);
   P(bk, RB(4.5, 1.9, T - 0.06, 0.03), style === 1 ? body : dark, 0, 10.2, 0); P(cut, RB(4.9, 0.28, T + 0.3, 0.05), trim, 0, 11.25, 0); P(cut, RB(3.7, 1.02, 0.2, 0.04), trim, 0, 10.22, T / 2 + 0.02);
-  { const t = textPlane(title, 3.4, 0.78, '#3a342b', '#c9c0ac', 0.6); const q = new THREE.Object3D(); q.position.set(f.x, f.y, f.z); q.rotation.y = hd; q.updateMatrix(); t.position.set(0, 10.22, T / 2 + 0.125).applyMatrix4(q.matrix); t.rotation.y = hd; world.add(t); }
+  portalSign(textPlane(title, 3.4, 0.78, '#3a342b', '#c9c0ac', 0.6), f, hd, 10.22, T / 2 + 0.125);
   /* 拱石：一塊塊楔形，長短相間；正中央是拱心石 */
   const n = 21, R0 = BORE.hw - 0.06;
   for (let i = 0; i < n; i++) {
@@ -144,7 +148,7 @@ function timberShed(P, T, low, rnd, lamp, f, hd) {
   for (let x = -4.7; x <= 4.71; x += 0.47) P(SK.wood, RB(0.43, 0.13, 6.5 + rnd() * 0.5, 0.02), c(), x, 7.52 + rnd() * 0.03, z0 + 3.0);
   for (const s of [-1, 1]) for (let i = 0; i < 3; i++) P(SK.wood, limb([s * 4.45, i % 2 ? 1.0 : 5.8, z0 + 0.4 + i * 1.75], [s * 4.45, i % 2 ? 5.8 : 1.0, z0 + 2.1 + i * 1.75], 0.09, 0.09, 6), c());
   P(SK.board, RB(3.3, 0.62, 0.09, 0.02), 0x8d6b48, 0, 7.18, z0 + 5.9);
-  { const t = textPlane('慢行 · 注意落石', 3.1, 0.54, '#f1e2bf', '#6b4a30', 0.52), q = new THREE.Object3D(); q.position.set(f.x, f.y, f.z); q.rotation.y = hd; q.updateMatrix(); t.position.set(0, 7.18, z0 + 5.955).applyMatrix4(q.matrix); t.rotation.y = hd; world.add(t); }
+  portalSign(textPlane('慢行 · 注意落石', 3.1, 0.54, '#f1e2bf', '#6b4a30', 0.52), f, hd, 7.18, z0 + 5.955);
   const B = grp(lamp, f.x, f.y, f.z, hd);
   for (const s of [-1, 1]) { P(SK.iron, lathe([[0, -0.2], [0.13, -0.2], [0.13, -0.16], [0.1, -0.15], [0.1, 0.12], [0.16, 0.14], [0.05, 0.26], [0, 0.26]], 14), 0x33302c, s * 3.9, 6.45, z0 + 5.6); P(SK.iron, Cy(0.012, 0.012, 0.35, 6), 0x33302c, s * 3.9, 6.85, z0 + 5.6); B(Cy(0.085, 0.085, 0.24, 12), 0, s * 3.9, 6.43, z0 + 5.6); }
 }

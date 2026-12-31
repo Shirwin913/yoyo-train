@@ -39,7 +39,7 @@ function planHill(st) {
     { let g = 0, n = 0; for (let X = -H.half[0] * 0.8; X <= H.half[1] * 0.8; X += 8) { g += baseH(...hillAt(H, X, H.foot - (side < 0 ? 3 : 9))); n++; } H.y = clamp(g / n + 0.8, f.y - (side < 0 ? 1.6 : 9), f.y + (side < 0 ? 1.2 : 4)); }
     for (H.rows = 6; H.rows >= 3; H.rows--) {
       let bad = 0, n = 0, work = 0; for (let V = H.foot + 6; V < hillTop(H) + HILL_COURT; V += 9) for (let X = -H.half[0]; X <= H.half[1]; X += 11) {
-        const [x, z] = hillAt(H, X, V), h = baseH(x, z); n++; if (RD < RW + 16 || h < waterY + 2.6 || TOWN > 0.1 || trackDist(x, z) < 0.72 * Math.min(V, 62)) bad++; work += Math.abs(hillY(H, X, V) - h); }
+        const [x, z] = hillAt(H, X, V), h = baseH(x, z); n++; if (RD < RW + 16 || h < waterY + 2.6 || TOWN > 0.1 || PADS.some(P => padGap(P, x, z) < 45) || trackDist(x, z) < 0.72 * Math.min(V, 62)) bad++; work += Math.abs(hillY(H, X, V) - h); }
       if (bad > n * 0.02) continue; const cost = work / n - H.rows * 5 + (side > 0 ? 9 : 0); if (work / n < 34 && (!best || cost < best.cost)) best = Object.assign({}, H, { cost }); break;
     }
   }
@@ -61,12 +61,7 @@ function hillLift(x, z, h) {
 }
 /* 把這面山坡加到已經畫好的地形網格上 */
 function raiseHill(H) {
-  const G = GROUND, w = G.seg + 1, step = G.size / G.seg, r = 305, col = v => clamp(Math.round((v / G.size + 0.5) * G.seg), 1, G.seg - 1), i0 = col(H.x - r), i1 = col(H.x + r), j0 = col(H.z - r), j1 = col(H.z + r), was = new Map();
-  const near = (x, z) => -((x - H.x) * H.nx + (z - H.z) * H.nz) > 3;
-  for (let j = j0; j <= j1; j++) for (let i = i0; i <= i1; i++) { const q = j * w + i, x = G.y[q * 3], z = G.y[q * 3 + 2]; if (near(x, z)) was.set(q, terrainH(x, z)); }
-  HILL.list.push(H);
-  for (const [q, old] of was) G.y[q * 3 + 1] += terrainH(G.y[q * 3], G.y[q * 3 + 2]) - old;
-  const at = q => G.y[q * 3 + 1]; for (const q of was.keys()) { if (G.cut && G.cut[q]) continue; const a = at(q - 1) - at(q + 1), b = at(q - w) - at(q + w), l = Math.hypot(a, 2 * step, b); G.n[q * 3] = a / l; G.n[q * 3 + 1] = 2 * step / l; G.n[q * 3 + 2] = b / l; }
+  reshape(H.x, H.z, 305, () => HILL.list.push(H));
   /* 樹、田地、道路都要讓開 */
   const lot = (X, V, hw, hd) => { const [x, z] = hillAt(H, X, V); westLot(x, z, H.ry, hw, hd); };
   H.wide = i => [-1, 1].map((e, k) => H.half[k] * lerp(1, 0.56, i / Math.max(1, H.rows - 1))); /* 越往上越窄 */

@@ -2,7 +2,7 @@
 'use strict';
 
 /* ================= world generation ================= */
-function genWorld(sd){HOUSE_LOD.length=SMALL_LOD.length=TRACK_LOD.length=TREE_LOD.length=SIGNS.length=townTrees.length=PLANT_LOD.length=TOWN_LOD.length=0;resetTown();resetNet();resetWest();resetHills();yardStock.length=LAWN.plots.length=0;TRACK_FENCE.on=null;
+function genWorld(sd){HOUSE_LOD.length=SMALL_LOD.length=TRACK_LOD.length=TREE_LOD.length=SIGNS.length=townTrees.length=PLANT_LOD.length=TOWN_LOD.length=0;resetTown();resetNet();resetWest();resetHills();yardStock.length=LAWN.plots.length=PADS.length=0;TRACK_FENCE.on=null;CRAGS.length=0;SITE_LIGHT.reset();
   seed=sd;
   if(world){disposeObj(world);scene.remove(world);}
   world=new THREE.Group();scene.add(world);
@@ -98,9 +98,9 @@ function genWorld(sd){HOUSE_LOD.length=SMALL_LOD.length=TRACK_LOD.length=TREE_LO
     const j=0.94+rand()*0.08;cols[i*3]=cc[0]*j;cols[i*3+1]=cc[1]*j;cols[i*3+2]=cc[2]*j;}
   tg.setAttribute('color',new THREE.BufferAttribute(cols,3));
   const land=new Float32Array(pos.count*4);for(let i=0;i<pos.count;i++){land[i*4]=bArr[i];land[i*4+1]=mArr[i];land[i*4+2]=flow[i];land[i*4+3]=wArr[i];}tg.setAttribute('aLand',new THREE.BufferAttribute(land,4));
-  Object.assign(GROUND,{y:pos.array,n:nrm.array,bio:bArr,town:tArr,mtn:mArr,riv:rArr,forest:fArr,flow});
+  Object.assign(GROUND,{y:pos.array,n:nrm.array,bio:bArr,town:tArr,mtn:mArr,riv:rArr,forest:fArr,flow,col:cols,land});
   alpineLight.bake();
-  terrMatRef=terrainMaterial();const terrain=new THREE.Mesh(tg,terrMatRef);terrain.receiveShadow=true;world.add(terrain);
+  terrMatRef=terrainMaterial();const terrain=new THREE.Mesh(tg,terrMatRef);terrain.receiveShadow=true;world.add(terrain);GROUND.mesh=terrain;
   buildWater(tg,SEG);
 
   /* track */
@@ -145,7 +145,7 @@ function genWorld(sd){HOUSE_LOD.length=SMALL_LOD.length=TRACK_LOD.length=TREE_LO
   const slopeOk=(x,z,lim)=>{const a=baseH(x+5,z),b=baseH(x-5,z),c=baseH(x,z+5),d=baseH(x,z-5);return Math.max(a,b,c,d)-Math.min(a,b,c,d)<lim;};
 
   /* stations */
-  {const flat=baseH;baseH=(x,z)=>hillLift(x,z,flat(x,z));} /* 山城的山坡，見 hillside.js */
+  {const flat=baseH;baseH=(x,z)=>padLift(x,z,hillLift(x,z,flat(x,z)));} /* 山城的山坡和大型建築的平地，見 hillside.js、pads.js */
   const nSt=clamp(Math.floor(L/1100),2,5);const used=new Set();
   const clearAt=(ic,r)=>{for(let k=-r;k<=r;k+=2){const i=((ic+k)%Ns+Ns)%Ns;if(BR[i]>0.05||TUL[i]>0.05)return false;}return true;};
   const s0t=ti0/Ns*L;for(let k=0;k<nSt;k++){let sc=s0t+(k+(k?(rand()-0.5)*0.3:0))*L/nSt;let ok=false;
@@ -156,7 +156,8 @@ function genWorld(sd){HOUSE_LOD.length=SMALL_LOD.length=TRACK_LOD.length=TREE_LO
     for(let tr=0;tr<80&&!ok;tr++){const cand=sc+(tr%2?1:-1)*Math.ceil(tr/2)*20;const ic=idxOf(cand);if(clearAt(ic,36)){sc=cand;ok=true;}}
     if(!ok)continue;let name;do{name=NAMES[Math.floor(rand()*NAMES.length)];}while(used.has(name));used.add(name);
     const st={name,sc,stopS:sc+TRAIN_LEN/2,announced:false};stations.push(st);const hill=k?planHill(st):null;if(hill){st.hill=hill;raiseHill(hill);}buildStation(st,rand,addHouse,slopeOk,steel);if(k===0)buildTown(st,rand,addHouse,steel);if(hill)buildHillTown(hill,housePlacements);buildSquare(st,housePlacements.flat(),k===0);}
-  if(HILL.towns.length){alpineLight.bake();releaseLanterns();}
+  buildFalls(); /* 瀑布與水力發電站，要在道路和房子之前先占好位置 */
+  if(HILL.towns.length||PADS.length)alpineLight.bake();releaseLanterns();
   if(!stations.length){const st={name:'青松',sc:10,stopS:10+TRAIN_LEN/2,announced:false};stations.push(st);}
   /* level crossings */
   {let want=1+(rand()<0.6?1:0);for(let tr=0;tr<80&&want>0;tr++){const sc=rand()*L;const ic=idxOf(sc);if(!clearAt(ic,40))continue;
@@ -164,8 +165,8 @@ function genWorld(sd){HOUSE_LOD.length=SMALL_LOD.length=TRACK_LOD.length=TREE_LO
      const f=frameAt(sc,0);let flat=true;for(const o of [-40,-20,20,40]){const h=baseH(f.x+f.sx*o,f.z+f.sz*o);if(Math.abs(h-f.y)>6||h<waterY+1)flat=false;}if(!flat)continue;
      rand();rand();want--;if(!crossings.some(c=>{const d=Math.abs(((sc-c.s)%L+1.5*L)%L-L/2);return d<130;}))buildCrossing(sc);}}
   /* 野外道路、圓環與車流 */
-  buildRoads(housePlacements.flat(),addHouse);finishDiscs();buildTraffic();
-  buildWestern(housePlacements.flat(),addHouse);
+  buildRoads(housePlacements.flat(),addHouse);finishDiscs();buildLanes();buildTraffic();
+  buildWestern(housePlacements.flat(),addHouse);buildCrags();pourFalls();buildPowerLine();
 
   /* fields & farms */
   const CROPS=[[0xd9b84f,0xc9a43e],[0x5f9a3a,0x4c8530],[0x9b86c9,0x5d7d3a],[0x8a6a48,0x76583a],[0x7fb24a,0x7fb24a],[0xe8c85a,0x6a9a3a]];
@@ -258,14 +259,6 @@ function genWorld(sd){HOUSE_LOD.length=SMALL_LOD.length=TRACK_LOD.length=TREE_LO
   flushIM(reeds.map(p=>{dummy.position.set(p[0],p[1]-0.1,p[2]);dummy.rotation.set(0,p[3]*6.28,0);dummy.scale.set(1.2,2.4+p[3]*1.5,1.2);dummy.updateMatrix();return [dummy.matrix.clone(),[0xb8c890,0xd8c890,0xa0b080][Math.floor(p[3]*3)]];}),TALL_GEO,tuftMat,false,null,120);
 
   flushIM(shrooms.map(p=>{dummy.position.set(p[0],p[1]-0.05,p[2]);dummy.rotation.set(0,p[3]*6.28,0);dummy.scale.setScalar(0.16*(0.7+p[3]*1.6));dummy.updateMatrix();return [dummy.matrix.clone(),0xffffff];}),SHROOM_PROTO,vcFlat,true);
-  /* 瀑布：從崖頂的邊緣流到河面或湖面，而且車上看得到 */
-  falls=[];{const slopeAt=(x,z)=>{const gx=(baseH(x+2,z)-baseH(x-2,z))/4,gz=(baseH(x,z+2)-baseH(x,z-2))/4;return [gx,gz,Math.hypot(gx,gz)||1e-6];};
-    const seen=(s,p)=>{for(const o of [-90,-50,-20,20,50,90]){if(TU[idxOf(s+o)]>0.5)continue;const f=frameAt(s+o,0);let ok=true;for(let k=0.12;k<0.93&&ok;k+=0.08)ok=lerp(f.y+4,p[1]+1,k)>baseH(lerp(f.x,p[0],k),lerp(f.z,p[2],k));if(ok)return true;}return false;};
-    for(let tr=0;tr<1500&&falls.length<5;tr++){const s=rand()*L,f=frameAt(s,(rand()<0.5?-1:1)*(40+rand()*230));let x=f.x,z=f.z,h=baseH(x,z);if((MTN<0.45&&FOR<0.45)||h<waterY+10)continue;
-      let g=slopeAt(x,z);if(g[2]<0.7)continue;for(let k=0;k<40&&g[2]>0.5;k++){x+=g[0]/g[2]*2.5;z+=g[1]/g[2]*2.5;g=slopeAt(x,z);}h=baseH(x,z);
-      const path=[[x,h,z]];let hor=0;for(let k=0;k<70&&h>waterY;k++){g=slopeAt(x,z);if(g[2]<0.05)break;x-=g[0]/g[2]*2.5;z-=g[1]/g[2]*2.5;hor+=2.5;const nh=baseH(x,z);if(nh>h)break;h=nh;path.push([x,h,z]);}
-      const drop=path[0][1]-h;if(h>waterY||drop<22||drop/hor<0.55||path.length<6)continue;if(falls.some(o=>Math.hypot(o.x-path[0][0],o.z-path[0][2])<160))continue;
-      if(path.some(p=>{nearest(p[0],p[2]);return NT_d<22;})||!seen(s,path[path.length>>1]))continue;buildFall(path);}}
   flushIM(steel,unitBox,whiteMat,true);flushIM(stone,unitBox,addDetail(TM({color:0xffffff}),OBJ_TEX,0.45,1),true);
 
   /* birds */
@@ -287,6 +280,6 @@ function genWorld(sd){HOUSE_LOD.length=SMALL_LOD.length=TRACK_LOD.length=TREE_LO
     const m=new THREE.Mesh(mergeGeos(list),vcMatDS);m.position.set(x,waterY,z);m.castShadow=true;world.add(m);boats.push({m,ph:rand()*6,ry:rand()*6.28});}
 
   buildRailside(rand);
-  buildMinimap();resetGrass();
+  lightSites();buildMinimap();resetGrass();
   $('seedTxt').textContent='地圖種子 #'+sd+' · 鐵道 '+(L/1000).toFixed(1)+' km · '+stations.length+' 站 · '+bridges.length+' 座橋 · '+tunnels.length+' 條隧道';
 }

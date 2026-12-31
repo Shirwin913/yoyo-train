@@ -121,8 +121,8 @@ function buildTown(st, rand, addHouse, steel) {
     }
   }
   mainStreet(); marketStreet();
-  let keepAt = null; { let best = null, bh = -1e9; for (let q = 0; q < 260; q++) { const a = rand() * 6.28, r = 170 + rand() * 260, x = townC[0] + Math.cos(a) * r, z = townC[1] + Math.sin(a) * r, h = baseH(x, z); if (RD < RW + 30) continue; nearest(x, z); if (NT_d < 55) continue; let low = h; for (let k = 0; k < 8; k++) low = Math.min(low, baseH(x + Math.cos(k * 0.785) * 30, z + Math.sin(k * 0.785) * 30)); const mark = h - 3 * Math.max(0, h - low - 13); /* 太陡的地方地基會懸空 */ if (mark > bh) { bh = mark; best = [x, z, h]; } }
-    if (best) { keepAt = [best[0], best[1], Math.atan2(townC[0] - best[0], townC[1] - best[1])]; castle(list, wins, best[0], best[2], best[1], keepAt[2], 1.25); blockGround(best[0], best[1], keepAt[2], 20, 30, 2); } }
+  const spots = []; for (let q = 0; q < 260; q++) { const a = rand() * 6.28, r = 300 + rand() * 230; spots.push([townC[0] + Math.cos(a) * r, townC[1] + Math.sin(a) * r]); }
+  const keepAt = buildCastle(spots);
   const joints = buildDistrict(st, addHouse, okAt, homes, keepAt, rounds);
   for (const side of [1, -1]) { backLane(side); for (const q of TOWN_LINKS[side]) passage(q, side); }
   meshOf(list, vcMat); meshOf(paint, paintMat, null, false); meshOf(lamps, lampMat, null, false); meshOf(wins, windowMat, null, false); lightPools(pools); plates.flush(); bag.flush();

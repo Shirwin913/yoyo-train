@@ -1,4 +1,4 @@
-/* 車站、瀑布、城堡、教堂、棧橋 */
+/* 車站、教堂、棧橋 */
 'use strict';
 
 /* ================= stations ================= */
@@ -26,29 +26,7 @@ function buildStation(st,rand,addHouse,slopeOk,steel){
     addHouse(st.hill?(NORD>0.5||rand(),[24,26,28,24][q%4]):NORD>0.5&&BIO<0.3?12:BIO>0.4?(rand(),westHome(f.x,f.z)):Math.floor(rand()*6),f.x,f.z,f.hd+(rand()<0.5?Math.PI/2:-Math.PI/2)+(rand()-0.5)*0.4,0.85+rand()*0.35);}
 }
 
-/* ================= waterfall, castle, church ================= */
-function buildFall(pts){const n=pts.length;const pos=[],uv=[],idx=[];let acc=0;
-  for(let i=0;i<n;i++){const a=pts[Math.max(0,i-1)],b=pts[Math.min(n-1,i+1)];let dx=b[0]-a[0],dz=b[2]-a[2];const l=Math.hypot(dx,dz)||1;dx/=l;dz/=l;const w=(1.7+i/n*2.6)*(0.8+0.4*gh(i>>2,n,3))*(0.75+(pts[0][1]-pts[n-1][1])/70);if(i>0)acc+=Math.hypot(pts[i][0]-pts[i-1][0],pts[i][1]-pts[i-1][1],pts[i][2]-pts[i-1][2]);
-    for(const s of [-1,1]){const x=pts[i][0]-dz*w*s,z=pts[i][2]+dx*w*s;pos.push(x,Math.max(pts[i][1],groundY(x,z),waterY-0.4)+0.45,z);uv.push(s>0?1:0,acc/12);}}
-  for(let i=0;i<n-1;i++){const a=i*2;idx.push(a,a+2,a+1,a+1,a+2,a+3);}
-  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('uv',new THREE.Float32BufferAttribute(uv,2));g.setIndex(idx);world.add(new THREE.Mesh(g,fallMat));
-  const bt=pts[n-1];const by=Math.max(bt[1],waterY);const pool=new THREE.Mesh(new THREE.PlaneGeometry(20,20).rotateX(-Math.PI/2),foamMat);pool.position.set(bt[0],by+0.35,bt[2]);world.add(pool);
-  const mist=[];for(let k=0;k<5;k++){const sp=new THREE.Sprite(mistMat);sp.position.set(bt[0]+(Math.random()-0.5)*8,by+2+Math.random()*4,bt[2]+(Math.random()-0.5)*8);sp.scale.setScalar(10);world.add(sp);mist.push(sp);}
-  falls.push({x:pts[0][0],z:pts[0][2],mist});}
-function castle(list,wins,x,y,z,ry,s){const c1=0xc4b8a2,c2=0xaea28d,r1=0x434c58,r2=0x5a5560;
-  const A=skinOf(grp(list,x,y,z,ry,s),{[c1]:SK.stone,[c2]:SK.stone,[r1]:SK.tile,[r2]:SK.tile,0x5a3a28:SK.wood,0x444444:SK.iron},SK.paint),W=glazed(grp(wins,x,y,z,ry,s));
-  castleRock(x,y,z,s);A(Bx(37,19,37),c2,0,-8.5,0);
-  for(const [px,pz,w,d] of [[0,-16,32,2.2],[0,16,32,2.2],[-16,0,2.2,32],[16,0,2.2,32]]){A(Bx(w,9,d),c2,px,4.5,pz);for(let k=-7;k<=7;k+=2)A(Bx(w>d?1.2:2.4,1.2,w>d?2.4:1.2),c2,px+(w>d?k*2:0),9.6,pz+(w>d?0:k*2));}
-  for(const cx of [-16,16])for(const cz of [-16,16]){A(Cy(3.4,3.8,15,14),c1,cx,7.5,cz);A(Cy(3.8,3.8,0.6,14),c2,cx,15.2,cz);A(Co(4.2,8,14),r1,cx,19.5,cz);W(Bx(0.7,1.3,0.3),0,cx,11,cz+Math.sign(cz)*3.5);}
-  A(Bx(15,21,13),c1,0,10.5,0);const rk=8.6/1.732*1.15;roofOn(A,'x',rk,16,0.95,r2,0,21,0,c1,0.5);
-  for(const yy of [6,14,20.6])A(Bx(15.3,0.35,13.3),c2,0,yy,0);for(const [tx,tz,R,h0,h1] of [[5.5,3.5,3.95,22,33.6],[-5.5,-3.5,2.8,18,26.6]]){for(let q=0;q<14;q++){const a=q/14*6.2832;A(Bx(0.55,0.9,0.7).rotateY(a),c2,tx+Math.sin(a)*(R+0.12),h1-0.2,tz+Math.cos(a)*(R+0.12));}A(lathe([[R,0],[R+0.2,0.15],[R,0.4]],28),c2,tx,h0,tz);}
-    for(const cx of [-16,16])for(const cz of [-16,16]){A(lathe([[3.6,0],[3.85,0.2],[3.6,0.5]],28),c2,cx,8.5,cz);for(let q=0;q<12;q++){const a=q/12*6.2832;A(Bx(0.6,0.7,0.6).rotateY(a),c2,cx+Math.sin(a)*3.75,14.5,cz+Math.cos(a)*3.75);}}
-    for(let fx=-5;fx<=5;fx+=2.5)for(const fy of [7,12,16.5])winTrim(A,'z',fx,fy,6.5,1,1.1,1.8,c2,0.25);
-  for(let fx=-5;fx<=5;fx+=2.5)for(const fy of [7,12,16.5])W(Bx(0.9,1.6,0.2),0,fx,fy,6.55);
-  A(Cy(3.8,4.1,34,14),c1,5.5,17,3.5);A(Cy(4.2,4.2,0.6,14),c2,5.5,34.2,3.5);A(Co(4.9,12,14),r1,5.5,40.5,3.5);A(Cy(0.07,0.07,4,4),0x444444,5.5,48.2,3.5);A(Bx(0.06,1.3,2.4),0xe74c3c,5.5,49.4,4.7);
-  for(const fy of [22,27,31])W(Bx(0.8,1.5,0.3),0,5.5,fy,7.55);
-  A(Cy(2.7,2.9,27,12),c1,-5.5,13.5,-3.5);A(Co(3.5,9,12),r2,-5.5,31.5,-3.5);A(Cy(0.06,0.06,3,4),0x444444,-5.5,37.4,-3.5);A(Bx(0.05,1,1.8),0xf1c40f,-5.5,38.3,-2.6);
-  A(Bx(7,10,4),c2,0,5,17.5);A(Bx(3.2,5,0.3),0x5a3a28,0,2.5,19.6);for(const gx of [-3,3]){A(Cy(1.6,1.8,13,12),c1,gx,6.5,18);A(Co(2,5,12),r1,gx,15.5,18);}}
+/* ================= church, trestle ================= */
 function church(list,wins,x,y,z,ry){const wl=0xe3d8c3,rf=0x74443a,tr=0xb8ac96;const A=skinOf(grp(list,x,y,z,ry),{[wl]:SK.plaster,[rf]:SK.tile,[tr]:SK.stone,0x8a8378:SK.stone,0x2b2b2b:SK.iron},SK.paint),W=glazed(grp(wins,x,y,z,ry));
   A(Bx(9.6,1.2,19),0x8a8378,0,-0.1,0);A(Bx(8.5,8,16),wl,0,4.4,-1);const rr=10/1.732;roofOn(A,'z',rr,17,0.95,rf,0,8.4,-1,wl,0.5);for(const s of [-1,1]){for(const zz of [-8.4,-4,0,4]){A(Bx(1.0,5.6,0.8),tr,s*4.6,3.0,zz);A(Bx(1.1,0.5,0.9),tr,s*4.5,5.9,zz,0,0,-s*0.5);}for(const y of [6,11,14])A(Bx(5.25,0.25,5.25),tr,0,y,8.5);for(const z of [6.05,10.95])for(let q=0;q<21;q++)A(Bx(q%2?0.5:0.8,0.7,0.35),tr,s*2.4,0.8+q*0.8,z);}
   A(Bx(5,17,5),wl,0,8.9,8.5);A(Bx(5.3,0.4,5.3),tr,0,17.5,8.5);A(Co(3.7,13,4),rf,0,24.2,8.5,0,Math.PI/4);A(Bx(0.18,2.6,0.18),0xd4a73a,0,32,8.5);A(Bx(1.4,0.18,0.18),0xd4a73a,0,32.4,8.5);
