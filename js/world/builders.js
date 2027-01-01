@@ -29,8 +29,26 @@ function flushIM(list,geo,mat,shadow,depthMat,cell,made){cell=cell||CHUNK;if(!li
     const box=new THREE.Box3();let far=0;const im=new THREE.InstancedMesh(g,mat,part.length);
     part.forEach(([m,col],i)=>{im.setMatrixAt(i,m);c.set(col);im.setColorAt(i,c);box.expandByPoint(_ps.setFromMatrixPosition(m));far=Math.max(far,m.getMaxScaleOnAxis());});
     g.boundingSphere=box.getBoundingSphere(new THREE.Sphere());g.boundingSphere.radius+=reach*far;
+    im.frustumCulled=true; /* three.js 預設不檢查複製的模型在不在鏡頭裡，要自己打開 */
     im.castShadow=!!shadow;im.receiveShadow=true;if(depthMat)im.customDepthMaterial=depthMat;world.add(im);if(made)made.push(im);
-    if(reach*far<2.2)SMALL_LOD.push([g.boundingSphere.center,im,g.boundingSphere.radius]);}}
+    if(reach*far<2.2)SMALL_LOD.push([g.boundingSphere.center,im,g.boundingSphere.radius+(mat.userData.gone||300)]);}}
+/* 一整片的大模型（地形、街道、軌道、城堡）依位置切成幾塊，同樣只畫鏡頭裡的。頂點共用，只有索引不同；
+   原本那個留著不畫，換地圖時一起清掉。地形的每一塊記在 LAND，由近到遠畫，被擋住的地方就不必上色 */
+const LAND=[];
+function splitBig(){
+  const busy=new Set();for(const list of [SMALL_LOD,TRACK_LOD,TREE_LOD,TOWN_LOD,nearFoliage])for(const e of list)busy.add(e[1]).add(e[3]);for(const [,a,b,,g] of HOUSE_LOD)for(const m of [...a,...b,g])busy.add(m);
+  for(const m of [...world.children]){
+    if(!m.isMesh||m.isInstancedMesh||!m.visible||!m.frustumCulled||m.material.transparent||busy.has(m)||m.position.lengthSq()+m.rotation.x**2+m.rotation.y**2+m.rotation.z**2>0)continue;
+    const g=m.geometry,P=g.attributes.position.array,I=g.index?g.index.array:null,n=I?I.length:P.length/3;if(n<24000)continue;g.computeBoundingSphere();
+    const ground=m.material===terrMatRef,cell=clamp(g.boundingSphere.radius/4,45,ground?220:90),cells=new Map(),v=k=>I?I[k]:k;
+    for(let t=0;t<n;t+=3){const a=v(t)*3,b=v(t+1)*3,c=v(t+2)*3,k=Math.floor((P[a]+P[b]+P[c])/3/cell)*4096+Math.floor((P[a+2]+P[b+2]+P[c+2])/3/cell);let l=cells.get(k);if(!l)cells.set(k,l=[]);l.push(v(t),v(t+1),v(t+2));}
+    if(cells.size<2)continue;m.visible=false;
+    for(const l of cells.values()){
+      const q=new THREE.BufferGeometry(),box=new THREE.Box3();q.attributes=g.attributes;q.setIndex(l);for(const i of l)box.expandByPoint(_ps.set(P[i*3],P[i*3+1],P[i*3+2]));q.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
+      const o=new THREE.Mesh(q,m.material);o.castShadow=m.castShadow;o.receiveShadow=m.receiveShadow;if(m.customDepthMaterial)o.customDepthMaterial=m.customDepthMaterial;world.add(o);if(ground)LAND.push([q.boundingSphere,o]);
+    }
+  }
+}
 /* 寫實畫質的軌道：倒角枕木、扣件與一顆顆的道碴。每 60 公尺一段，道碴只畫近處 */
 const TRACK_LOD=[],HOUSE_LOD=[];
 function buildTrackHQ(){
@@ -54,10 +72,29 @@ function buildTrackHQ(){
     for(let i=0;i<ms;i++){sampleTrack(s0+Math.random()*(s1-s0),S1);const o=(Math.random()-0.5)*6.38,e=Math.abs(o),horizontal=Math.hypot(S1.t.x,S1.t.z)||1;
       dummy.position.set(S1.p.x-S1.t.z*o/horizontal,S1.p.y-0.085-Math.max(0,e-2.3)*0.9,S1.p.z+S1.t.x*o/horizontal);dummy.rotation.set(Math.random()*6,Math.random()*6,0);const w=0.034+Math.random()*0.047;dummy.scale.set(w*1.2,w*0.8,w);dummy.updateMatrix();r.setMatrixAt(i,dummy.matrix);const v=0.25+Math.random()*0.19;r.setColorAt(i,c.setRGB(v,v*0.93,v*0.86));}
     for(const x of [a,b,r]){if(!x.count)continue; /* 最後一段可能短到放不下一根枕木，空的模型會讓繪圖出錯 */
-      x.geometry.boundingSphere=ball;x.receiveShadow=true;world.add(x);}TRACK_LOD.push([ball.center,r,70],[ball.center,b,45]);}
+      x.geometry.boundingSphere=ball;x.frustumCulled=x.receiveShadow=true;world.add(x);}TRACK_LOD.push([ball.center,r,70],[ball.center,b,45]);}
+}
+/* 這一格鏡頭看得到的範圍 */
+const VIEW=new THREE.Frustum(),_vp=new THREE.Matrix4();
+function aimView(){camera.updateMatrixWorld();VIEW.setFromProjectionMatrix(_vp.multiplyMatrices(camera.projectionMatrix,_vp.copy(camera.matrixWorld).invert()));}
+/* 會投影的東西：[模型, 包圍球, 是不是小東西]。鏡頭背後的樹，影子如果也落在背後，就不必畫進陰影圖 */
+const CASTERS=[],_shade=new THREE.Sphere();
+function listCasters(){
+  const small=new Set(SMALL_LOD.map(e=>e[1])),own=new Set();for(const [,a] of HOUSE_LOD)for(const m of a)own.add(m); /* 近處的房子由 updLOD 決定 */
+  for(const m of world.children)if(m.isMesh&&m.castShadow&&m.frustumCulled&&!own.has(m)){if(!m.geometry.boundingSphere)m.geometry.computeBoundingSphere();if(m.position.lengthSq()===0)CASTERS.push([m,m.geometry.boundingSphere,small.has(m)]);}
+}
+/* 順著日光把包圍球一步步往下推，沿路都碰不到視野就略過 */
+function updCasters(view){
+  const low=Math.max(0.12,sunDir.y);
+  for(const [m,b,small] of CASTERS){
+    if(!m.visible)continue;let on=!small||b.center.distanceTo(camera.position)<70+b.radius;
+    if(on){const far=Math.min(200,(b.radius*2+25)/low),step=Math.max(10,b.radius);on=false;_shade.radius=b.radius+step*0.5;for(let d=0;!on&&d<far+step;d+=step){_shade.center.copy(b.center).addScaledVector(sunDir,-d);on=view.intersectsSphere(_shade);}}
+    m.castShadow=on;
+  }
 }
 function updLOD(){
-  for(const [c,m,r] of SMALL_LOD)m.visible=c.distanceTo(camera.position)<300+r;
+  for(const [c,m,r] of SMALL_LOD)m.visible=c.distanceTo(camera.position)<r;
+  for(const [b,m] of LAND)m.renderOrder=500+Math.max(0,b.center.distanceTo(camera.position)-b.radius)*0.1; /* 排在其他不透明的東西後面、天空（900）前面 */
   for(const [c,m,d] of TRACK_LOD)m.visible=c.distanceTo(camera.position)<d+34;
   for(const [c,m,r] of TREE_LOD)m.visible=c.distanceTo(camera.position)<r;
   for(const [c,m,d2] of nearFoliage)m.visible=c.distanceToSquared(camera.position)<d2;

@@ -26,10 +26,10 @@ function planCastle(spots) {
 }
 /* 整地、保留土地、蓋城堡。傳回占地的長方形，城區的街道要避開 */
 function buildCastle(spots) {
-  const C = KEEP.view = planCastle(spots); if (!C) return null; const { x, z, ry, y } = C, f = C.at(0, KEEP.fore);
+  const C = KEEP.view = planCastle(spots); if (!C) return null; const { x, z, ry, y } = C;
   levelGround({ x, z, ry, hw: KEEP.hw, hd: KEEP.hd, y: y - 0.6, round: 26, flat: 0, drop: [2.1, 30, 0.5], rise: 0.8 });
   { const m = C.at(0, 69); levelGround({ x: m[0], z: m[1], ry, hw: 11, hd: 17, y: C.land - 6, cut: true, flat: 0, drop: [1, 1, 1], rise: 1.7 }); } /* 橋下的深谷：門前的地比橋面高時才會挖到 */
-  levelGround({ x: f[0], z: f[1], ry, hw: 5, hd: 5, y: C.land - 0.4, flat: 2, drop: [1.3, 9, 0.42], rise: 0.7 });
+  { const m = C.at(0, KEEP.fore + 9); levelGround({ x: m[0], z: m[1], ry, hw: 6, hd: 15, y: C.land - 0.6, flat: 1, drop: [0.9, 7, 0.4], rise: 0.7 }); } /* 橋頭往外留一段平地，山路才接得出去 */
   const lot = (Z, hw, hd) => { const p = C.at(0, Z); westLot(p[0], p[1], ry, hw, hd, true); blockGround(p[0], p[1], ry, hw - 4, hd - 4); }; lot(0, 65, 55); lot(76, 9, 29);
   castleModel(C); const m = C.at(0, 26); return { x: m[0], z: m[1], ry, hw: 68, hd: 84 };
 }

@@ -2,11 +2,11 @@
    大街、城區街道、平交道和野外道路都登記在 NET；地圖蓋好後一起算出車子繞行的路線，路就不會斷在半路 */
 'use strict';
 
-/* discs 是圓環（把幾條路接在一起的地方），edges 是兩個路口之間的一段路，lanes 是山路（lanes.js） */
-const NET = { discs: [], edges: [], roads: [], lanes: [] };
+/* discs 是圓環（把幾條路接在一起的地方），edges 是兩個路口之間的一段路 */
+const NET = { discs: [], edges: [] };
 /* 野外道路的平面圖：2 公尺一格，記錄離路中央多遠（單位 0.1 公尺） */
 const ROAD_MAP = { n: 1400, cell: 2, d: null };
-function resetNet() { NET.discs.length = NET.edges.length = NET.roads.length = NET.lanes.length = 0; ROAD_MAP.d = null; }
+function resetNet() { NET.discs.length = NET.edges.length = 0; ROAD_MAP.d = null; }
 /* 這一點是不是在野外道路上；m 是路肩外再多留的寬度 */
 function onRoad(x, z, m) {
   const M = ROAD_MAP; if (!M.d) return false; const i = Math.floor(x / M.cell) + M.n / 2, j = Math.floor(z / M.cell) + M.n / 2;
@@ -25,23 +25,28 @@ function addEdge(e) {
 }
 
 /* ---------- 鎮上的圓環：柏油、中央花圃、外圍的人行道 ---------- */
+/* 圓環邊緣，兩條路之間的每一段：缺口剛好是車道的寬度。rows 是 [[離圓心多遠, 高度(x, z)], …]，step 是每一格多長 */
+function rimParts({ x, z, r, arms }, rows, step) {
+  const by = arms.slice().sort((p, q) => p.a - q.a), edge = (v, R) => Math.asin(clamp(v / R, -0.95, 0.95));
+  return by.map((A, i) => {
+    const B = by[(i + 1) % by.length], turn = by.length === 1 ? Math.PI * 2 : ((B.a - A.a) % 6.28319 + 6.28319) % 6.28319, T = range(0, 1, step / (turn * r));
+    return { P: T.map(t => rows.map(([R, h]) => { const a = lerp(A.a + edge(A.wide[1], R), A.a + turn + edge(B.wide[0], R), t), X = x + Math.cos(a) * R, Z = z + Math.sin(a) * R; return [X, h(X, Z), Z]; })), U: T.map(t => rows.map(([R]) => [t * turn * r, R])) };
+  });
+}
 function finishDiscs() {
   const list = [], lamps = [], pools = [], plates = new Plates(), own = mulberry32(seed ^ 0x2f1d);
   for (const n of NET.discs) {
     if (!n.town) continue; const { x, z, r } = n, Y = (X, Z) => Math.max(terrainH(X, Z), groundY(X, Z)) + 0.15, y = Y(x, z);
     roadDisc(list, x, z, r, Y, 2.6); blooms(grp(list, x, y + 0.26, z, 0), 0, 0, 0, 3.4, 3.4, own, [0xc93f56, 0xd9a63a, 0xf0e2d0], 240);
     lampPostHQ(grp(list, x, y + 0.2, z, 0), grp(lamps, x, y + 0.2, z, 0)); const g = new THREE.Sprite(glowMat); g.position.set(x, y + 4.4, z); g.scale.set(4.5, 4.5, 1); world.add(g); pools.push({ x, z, r: 6, y: (X, Z) => Y(X, Z) + 0.05 });
-    /* 兩條路之間的人行道，缺口剛好是車道的寬度 */
-    const arms = n.arms.slice().sort((p, q) => p.a - q.a), rs = [[r - 0.02, 0.0], [r - 0.02, 0.085], [r + 0.24, 0.09], [r + 1.25, 0.095], [r + 2.35, 0.08], [r + 2.35, -0.45]];
-    arms.forEach((A, i) => {
-      const B = arms[(i + 1) % arms.length], turn = arms.length === 1 ? Math.PI * 2 : ((B.a - A.a) % 6.28319 + 6.28319) % 6.28319, edge = (v, R) => Math.asin(clamp(v / R, -0.95, 0.95));
-      const T = range(0, 1, 0.75 / (turn * r)), P = T.map(t => rs.map(([R, h]) => { const a = lerp(A.a + edge(A.wide[1], R), A.a + turn + edge(B.wide[0], R), t), X = x + Math.cos(a) * R, Z = z + Math.sin(a) * R; return [X, Y(X, Z) + h, Z]; })), U = T.map(t => rs.map(([R]) => [t * turn * r, R]));
+    /* 兩條路之間的人行道 */
+    for (const { P, U } of rimParts(n, [[r - 0.02, 0.0], [r - 0.02, 0.085], [r + 0.24, 0.09], [r + 1.25, 0.095], [r + 2.35, 0.08], [r + 2.35, -0.45]].map(([R, h]) => [R, (X, Z) => Y(X, Z) + h]), 0.75)) {
       const part = (a, b, c, k, hint) => quilt(list, P.map(p => p.slice(a, b + 1)), U.map(p => p.slice(a, b + 1)), c, k, hint);
       part(0, 1, KERB, SK.plaster, [x, z, 1]); part(1, 2, KERB, SK.plaster); part(2, 4, WALK, SK.flag); part(4, 5, KERB, SK.stone, [x, z, -1]);
       for (const p of P) blockGround(p[3][0], p[3][2], 0, 1.5, 1.5);
-    });
+    }
     /* 每個入口右側的圓環標誌 */
-    for (const A of arms) { const a = A.a + Math.asin(clamp((A.wide[0] - 0.7) / (r + 0.9), -0.9, 0.9)), X = x + Math.cos(a) * (r + 0.9), Z = z + Math.sin(a) * (r + 0.9); signPost(list, plates, [X, Y(X, Z) + 0.09, Z], Math.atan2(Math.cos(A.a), Math.sin(A.a)), [[SIGN.round, 0.62]], 2.5); }
+    for (const A of n.arms) { const a = A.a + Math.asin(clamp((A.wide[0] - 0.7) / (r + 0.9), -0.9, 0.9)), X = x + Math.cos(a) * (r + 0.9), Z = z + Math.sin(a) * (r + 0.9); signPost(list, plates, [X, Y(X, Z) + 0.09, Z], Math.atan2(Math.cos(A.a), Math.sin(A.a)), [[SIGN.round, 0.62]], 2.5); }
   }
   meshOf(list, vcMat); meshOf(lamps, lampMat, null, false); lightPools(pools); plates.flush();
 }
@@ -97,7 +102,7 @@ function exitsOf(n) {
   return out;
 }
 /* 兩個圓環之間鋪一條雙線道。沙漠裡是壓實的土路 */
-function layRoad(way, list, paint, plates, weeds) {
+function layRoad(way, list, paint, plates, weeds, posts) {
   const A = way.start.n, B = way.goal.n, raw = new Path([[A.x, A.z], way.start.p, ...way.cells.slice(1, -1).map(wayXZ), way.goal.p, [B.x, B.z]]), P = []; for (let s = 0; s < raw.len; s += 6) P.push(raw.dot(s)); P.push([B.x, B.z]);
   const ends = [A, B], free = (x, z) => { const y = groundY(x, z); return y > waterY + 1.7 && (!crowded(x, z, 5) || ends.some(n => { const d = Math.hypot(x - n.x, z - n.z), a = Math.atan2(z - n.z, x - n.x); return d < n.r + 26 && d > n.r + 5 && n.arms.every(q => Math.abs(Math.atan2(Math.sin(q.a - a), Math.cos(q.a - a))) > 0.75); })) && (trackDist(x, z) > 18 || overTunnel(x, z, y)) && groundSteep(x, z) < 0.11 && !onStation(x, z, 4.5) && !onWest(x, z, 5); }, hold = [Math.ceil((A.r + 4) / 6), Math.ceil((B.r + 4) / 6)];
   for (let t = 0; t < 90; t++) for (let i = hold[0]; i < P.length - hold[1]; i++) { const x = lerp(P[i][0], (P[i - 1][0] + P[i + 1][0]) / 2, 0.55), z = lerp(P[i][1], (P[i - 1][1] + P[i + 1][1]) / 2, 0.55); if (free(x, z)) P[i] = [x, z]; }
@@ -115,25 +120,41 @@ function layRoad(way, list, paint, plates, weeds) {
   }
   for (let s = s0 + 2; s < s1 - 2; s += 0.55) for (const w of [-4.6, 4.6]) { if (dry(s)) continue; const a = at(s, Math.sign(w) * 4), b = place(s, w), t = Math.random(); if (a[1] - b[1] > 0.3) weeds.push([lerp(a[0], b[0], t), lerp(a[1], b[1], t) - 0.04, lerp(a[2], b[2], t), Math.random()]); }
   /* 反光柱、限速牌 */
-  for (let s = s0 + 14; s < s1 - 12; s += 15) for (const w of [-3.75, 3.75]) { const p = at(s, w), F = grp(list, p[0], p[1] - 0.06, p[2], path.at(s, 0).hd); F(as(SK.paint, RB(0.09, 0.78, 0.09, 0.02)), dry(s) ? 0x7a5a3c : 0xe0dccf, 0, 0.36, 0); F(as(SK.paint, Bx(0.095, 0.09, 0.095)), 0xc9622a, 0, 0.62, 0); }
+  for (let s = s0 + 14; s < s1 - 12; s += 15) for (const w of [-3.75, 3.75]) posts.push([...at(s, w), path.at(s, 0).hd, dry(s) ? 0x7a5a3c : 0xe0dccf]);
   for (const [s, d] of [[s0 + 22, 1], [s1 - 22, -1]]) if (s1 - s0 > 90) signPost(list, plates, at(s, d * 3.85), path.at(s, 0).hd + (d > 0 ? Math.PI : 0), [[SIGN.limit, 0.58]], 2.5);
   const M = ROAD_MAP; for (let s = 0; s <= path.len; s++) { const [x, z] = path.dot(s), ci = Math.floor(x / M.cell) + M.n / 2, cj = Math.floor(z / M.cell) + M.n / 2; blockGround(x, z, path.at(s, 0).hd, 4.7, 0.9); for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const k = (cj + j) * M.n + ci + i, d = Math.hypot((ci + i - M.n / 2 + 0.5) * M.cell - x, (cj + j - M.n / 2 + 0.5) * M.cell - z) * 10; if (d < M.d[k]) M.d[k] = d; } }
-  NET.roads.push(path); addEdge({ A, B, at, s0, s1, lane: 1.55, gap: 190, country: true });
+  addEdge({ A, B, at, path, s0, s1, lane: 1.55, gap: 190, country: true });
 }
 /* 把平交道、其他車站都接到城裡；接不到的平交道盡頭蓋一座農舍 */
 function buildRoads(houses, addHouse) {
-  ROAD_MAP.d = new Uint8Array(ROAD_MAP.n ** 2).fill(255); const list = [], paint = [], plates = new Plates(), bag = new PropBag(), own = mulberry32(seed ^ 0x61b5), weeds = [];
+  ROAD_MAP.d = new Uint8Array(ROAD_MAP.n ** 2).fill(255); GROUND.taken = new Uint8Array((GROUND.seg + 1) ** 2); const list = [], paint = [], plates = new Plates(), bag = new PropBag(), own = mulberry32(seed ^ 0x61b5), weeds = [], posts = [], clear = p => !PASS.forks.some(f => Math.hypot(f.x - p[0], f.z - p[2]) < f.r + 1);
   const joined = new Set(NET.discs.filter(n => n.town)), rest = new Set(NET.discs.filter(n => !n.town)), link = n => { joined.add(n); rest.delete(n); if (n.twin && rest.has(n.twin)) link(n.twin); };
   for (const st of stations.slice(1)) { const n = forecourt(st, houses); if (n) rest.add(n); }
-  let grid = wayGrid(houses); const lay = way => { layRoad(way, list, paint, plates, weeds); for (const n of [way.start.n, way.goal.n]) if (n.station) stationYard(n, list, bag, plates, own); link(way.goal.n); grid = wayGrid(houses); };
+  let grid = wayGrid(houses); const lay = way => { layRoad(way, list, paint, plates, weeds, posts); for (const n of [way.start.n, way.goal.n]) if (n.station) stationYard(n, list, bag, plates, own); link(way.goal.n); grid = wayGrid(houses); };
   for (let t = 0; t < 8 && rest.size; t++) { const way = findWay(grid, [...joined].flatMap(exitsOf), [...rest].flatMap(exitsOf)); if (!way) break; lay(way); }
   /* 環城道路：從街尾的圓環出城，在城外繞半圈，從另一頭的圓環回來 */
   const gates = NET.discs.filter(n => n.town); for (const side of [1, -1]) { const [a, b] = [-1, 1].map(e => { const f = frameAt(stations[0].sc + e * TOWN_END, side * ROUND_O); return gates.find(n => Math.hypot(n.x - f.x, n.z - f.z) < 1); }); if (!a || !b) continue; const way = findWay(grid, exitsOf(a), exitsOf(b), 5200); if (way) lay(way); }
+  /* 平緩的路走不到的地方改鋪山路：先接城堡，再接其他車站和西部小鎮。可以接到圓環，也可以接在別條路的中間 */
+  const climb = (n, starts) => {
+    const goals = [], sore = []; const tilt = m => m.top ? 0 : Math.hypot(landY(m.x + 5, m.z) - landY(m.x - 5, m.z), landY(m.x, m.z + 5) - landY(m.x, m.z - 5)) / 10; /* 不接到立在斜坡上的圓環 */
+    for (const m of joined) for (const q of m === n || tilt(m) > 0.17 ? [] : exitsOf(m)) { const l = Math.hypot(m.x - q.p[0], m.z - q.p[1]); goals.push({ n: m, p: q.p, d: [(m.x - q.p[0]) / l, (m.z - q.p[1]) / l], y: discTop(m)(m.x, m.z), c: q.c }); }
+    for (const e of NET.edges) if (e.country && joined.has(e.A) && e.A !== n && e.B !== n) for (let s = e.s0 + 28; s < e.s1 - 28; s += 12) for (const w of [-1, 1]) { const q = e.at(s, 0), [x, , z] = e.at(s, w * 17); if (groundSteep(x, z) < 0.13 && Math.abs(groundY(x, z) - q[1]) < 2.4 && !NET.discs.some(m => Math.hypot(m.x - q[0], m.z - q[2]) < 34)) goals.push({ e, s, n: { x: q[0], z: q[2], r: LOOP_R, top: () => q[1] + 0.05 }, p: [x, z], d: [(q[0] - x) / 17, (q[2] - z) / 17], y: q[1], c: 40 }); }
+    for (const steep of [0.1, 0.13, 0.17, 0.17, 0.2]) { const way = findPass(starts, goals, steep, 3600, sore), pass = way && tracePass(way, steep, sore); if (!pass) continue; if (way.goal.e) joined.add(pass.B = forkRoad(way.goal.e, way.goal.s, paint)); if (n.station) stationYard(n, list, bag, plates, own); link(n); return openPass(pass); }
+  };
+  { const C = KEEP.view, f = C && C.at(0, KEEP.fore), t = C && C.at(0, KEEP.fore + 19); if (C) { const n = addDisc(f[0], f[1], LOOP_R, { castle: true, out: 0, top: () => C.land + 0.05 }), way = climb(n, [{ n, p: t, d: [(t[0] - f[0]) / 19, (t[1] - f[1]) / 19], y: C.land - 0.6, c: 0 }]); if (way) way.castleRoad = true; } }
+  const doors = n => range(0, 5.76, 0.5236).flatMap(a => { const d = [Math.cos(a), Math.sin(a)], y = groundY(n.x, n.z), at = r => [n.x + d[0] * r, n.z + d[1] * r]; return [5, 9, 13].every(r => { const [x, z] = at(n.r + r); return Math.abs(groundY(x, z) - y) < 1 + r * 0.25 && groundY(x, z) > waterY + 1.8 && trackDist(x, z) > 19 && !onStation(x, z, 4) && !onWest(x, z, 4) && !crowded(x, z, 4) && !onRoad(x, z, 1); }) ? [{ n, p: at(n.r + 14), d, y: groundY(...at(n.r + 14)) + 0.1, c: 0 }] : []; });
+  for (const n of [...rest]) if (!n.twin && !climb(n, doors(n)) && n.station && n.station.hill) villageGate(n.station.hill, m => climb(m, doors(m)), list, bag);
+  if (WEST.plan) for (const g of WEST.plan.gates) {
+    const y = WEST.plan.y; levelGround({ x: g.x, z: g.z, ry: 0, hw: 11, hd: 11, round: 11, y, flat: 1, drop: [0.45, 6, 0.3], rise: 2.6 });
+    const n = addDisc(g.x, g.z, LOOP_R, { west: true, out: 0, top: () => y + 0.14 }); if (climb(n, doors(n))) { WEST.plan.gate = g; break; }
+  }
+  buildHamlets(addHouse, bag);
   /* 平交道的兩端各要有去處，不要只通一邊 */
-  for (const n of NET.discs) { if (n.town || n.arms.length !== 1) continue; const way = findWay(grid, exitsOf(n), NET.discs.filter(m => m !== n && (m !== n.twin || m.arms.length < 2) && (m.arms.length || m.town)).flatMap(exitsOf)); if (way && way.cost < 900) lay(way); else homestead(n, list, bag, addHouse, own); }
+  for (const n of NET.discs) { if (n.town || n.castle || n.west || n.gate || n.arms.length !== 1) continue; const way = findWay(grid, exitsOf(n), NET.discs.filter(m => m !== n && (m !== n.twin || m.arms.length < 2) && (m.arms.length || m.town)).flatMap(exitsOf)); if (way && way.cost < 900) lay(way); else homestead(n, list, bag, addHouse, own); }
   NET.discs = NET.discs.filter(n => n.arms.length);
+  for (const [x, y, z, hd, col] of posts.filter(clear)) { const F = grp(list, x, y - 0.06, z, hd); F(as(SK.paint, RB(0.09, 0.78, 0.09, 0.02)), col, 0, 0.36, 0); F(as(SK.paint, Bx(0.095, 0.09, 0.095)), 0xc9622a, 0, 0.62, 0); }
   meshOf(list, vcMat); meshOf(paint, paintMat, null, false); plates.flush(); bag.flush(170);
-  flushIM(weeds.map(p => { dummy.position.set(p[0], p[1], p[2]); dummy.rotation.set(0, p[3] * 6.28, 0); dummy.scale.setScalar(0.8 + p[3] * 0.7); dummy.updateMatrix(); return [dummy.matrix.clone(), new THREE.Color().setScalar(0.85 + p[3] * 0.25)]; }), TALL_GEO, tuftMat, false, null, 120);
+  flushIM(weeds.filter(clear).map(p => { dummy.position.set(p[0], p[1], p[2]); dummy.rotation.set(0, p[3] * 6.28, 0); dummy.scale.setScalar(0.8 + p[3] * 0.7); dummy.updateMatrix(); return [dummy.matrix.clone(), new THREE.Color().setScalar(0.85 + p[3] * 0.25)]; }), TALL_GEO, tuftMat, false, null, 120);
 }
 /* 站前的小圓環，要有平坦的空地才蓋 */
 function forecourt(st, houses) {
@@ -143,6 +164,14 @@ function forecourt(st, houses) {
     return addDisc(f.x, f.z, LOOP_R, { out: Math.atan2(f.sz, f.sx), station: st, q });
   }
   return null;
+}
+/* 站前被鐵道和河圍住的山城，改從村子的一頭進出：整一塊平地蓋圓環，石板路接到山腳的小路 */
+function villageGate(H, climb, list, bag) {
+  for (const e of [1, -1]) {
+    const X = e * (H.half[e < 0 ? 0 : 1] + 17), [x, z] = hillAt(H, X, 31), y = baseH(x, z); if (y < waterY + 2.5 || trackDist(x, z) < 24 || onAnyRoad(x, z, 9) || GROUND.riv[groundCell(x, z)] > 0.3) continue;
+    levelGround({ x, z, ry: H.ry, hw: 9, hd: 9, round: 9, y, flat: 1, drop: [0.6, 6, 0.4], rise: 0.8, near: [10, 24] }); const n = addDisc(x, z, LOOP_R, { gate: true, out: 0, top: () => y + 0.12 }); if (!climb(n)) continue;
+    const a = hillAt(H, X - e * 5, 27.6), b = hillAt(H, e * (H.half[e < 0 ? 0 : 1] - 1), H.foot - 1.1), p = flagPath(list, [b[0], b[1]], a); for (const t of [0.3, 0.75]) { const q = p.at(p.len * t, 2), c = [q.x, landY(q.x, q.z), q.z]; bag.put('lamp', c, 0); } return;
+  }
 }
 const discY = (x, z) => Math.max(terrainH(x, z), groundY(x, z)) + 0.10;
 function stationYard(n, list, bag, plates, own) {
@@ -180,7 +209,7 @@ function circuit(legs, own) {
     const { e, d } = w, [u, v] = ends[k], c = Math.max(1, Math.round(Math.abs(v - u) / 6)); for (let i = 0; i <= c; i++) pts.push(e.at(lerp(u, v, i / c), d * e.lane));
     const j = (k + 1) % legs.length, next = legs[j].w, P = spot(k, 1), Q = spot(j, 0);
     if (to.disc) { /* 逆時針繞圓環 */
-      let turn = ((back - next.a) % 6.28319 + 6.28319) % 6.28319; if (turn < 0.05) turn = 6.28319; const arc = Math.max(0, turn - 1.58), m = Math.max(1, Math.ceil(arc / 0.65)), R = to.lane + Math.max(0, 1.5 - turn) * 3; for (let i = 0; i <= m; i++) { const a = arc ? back - 0.79 - arc * i / m : back - turn / 2; if (!arc && i) break; const x = to.x + Math.cos(a) * R, z = to.z + Math.sin(a) * R; pts.push([x, Math.max(terrainH(x, z), groundY(x, z)) + (to.town ? 0.162 : 0.112), z]); }
+      let turn = ((back - next.a) % 6.28319 + 6.28319) % 6.28319; if (turn < 0.05) turn = 6.28319; const arc = Math.max(0, turn - 1.58), m = Math.max(1, Math.ceil(arc / 0.65)), R = to.lane + Math.max(0, 1.5 - turn) * 3; for (let i = 0; i <= m; i++) { const a = arc ? back - 0.79 - arc * i / m : back - turn / 2; if (!arc && i) break; const x = to.x + Math.cos(a) * R, z = to.z + Math.sin(a) * R; pts.push([x, to.top ? to.top(x, z) + 0.012 : Math.max(terrainH(x, z), groundY(x, z)) + (to.town ? 0.162 : 0.112), z]); }
       return;
     }
     const a1 = e.at(v - d * 2, d * e.lane), a2 = next.e.at(ends[j][0] + next.d * 2, next.d * next.e.lane), t = [P[0] - a1[0], P[2] - a1[2]], q = [a2[0] - Q[0], a2[2] - Q[2]], det = t[0] * q[1] - t[1] * q[0], big = Math.hypot(...t) * Math.hypot(...q) * 0.2; let M = [(P[0] + Q[0]) / 2, (P[2] + Q[2]) / 2];

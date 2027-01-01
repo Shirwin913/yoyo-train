@@ -112,7 +112,7 @@ function plantShots(trees){
       e.set([s,0,0,0,shot,s,0,0,near?1:0,0,s,0,x,y,z,1],i*16);im.setColorAt(i,col);box.expandByPoint(_ps.set(x,y,z));top=Math.max(top,s*5.6);
     });
     g.boundingSphere=box.getBoundingSphere(new THREE.Sphere());g.boundingSphere.radius+=top;
-    im.receiveShadow=true;world.add(im);
+    im.frustumCulled=im.receiveShadow=true;world.add(im);
   }
 }
 

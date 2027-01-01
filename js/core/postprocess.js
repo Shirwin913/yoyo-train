@@ -239,7 +239,7 @@ void main(){
     air.setSize(hw,hh);outMat.uniforms.px.value.set(1/w,1/h);
     mips.forEach((m, i) => m.setSize(Math.max(2, w >> (i + 1)), Math.max(2, h >> (i + 1))));
     for (const m of [aoMat, blurMat]) m.uniforms.px.value.set(1 / hw, 1 / hh);
-    WATER.resize(hw, hh);
+    WATER.resize(hw, hh); CLOUDS.resize(w, h);
   }
 
   /* 自動調節：連續幾秒跑不動就逐級關掉較重的效果（2 全開 → 1 關倒影 → 0 降解析度並關遮蔽） */
@@ -250,13 +250,13 @@ void main(){
     q.t += dt; q.n++;
     if (q.t < 4000) return;
     const avg = q.t / q.n; q.t = q.n = 0;
-    if (avg > 30 && q.level > 0) { q.level--; if (q.level === 0) resize(); }
+    if (avg > Math.max(30, paceMs() * 1.5) && q.level > 0) { q.level--; if (q.level === 0) resize(); }
   }
 
   function render() {
     adapt(performance.now());
-    renderer.shadowMap.needsUpdate = true;
-    WATER.renderReflection(q.level > 1);
+    renderer.shadowMap.needsUpdate = sun.intensity > 0; /* 夜裡沒有日光，不必畫陰影 */
+    WATER.renderReflection(q.level > 1); CLOUDS.update();
     renderer.setRenderTarget(main);
     renderer.render(scene, camera);
 

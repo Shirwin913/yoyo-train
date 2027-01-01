@@ -300,9 +300,9 @@ function buildDistrict(st, addHouse, okAt, homes, castleAt, rounds) {
   meshOf(paint, paintMat, null, false); plates.flush(); bag.flush(170); return joints;
 }
 
-/* 一排路燈：柱子、燈泡、地上的光與遠看的光暈。lift 是地上的光離地多高 */
+/* 一排路燈：柱子、燈泡、地上的光與遠看的光暈。lift 是地上的光離地多高；at 裡的點可以另外帶一個路面高度的函式 */
 function standLamps(at, own, bag, pools, lift) {
-  if (!at.length) return; const bulbs = at.map(p => { bag.put('lamp', [p[0], p[1] - 0.03, p[2]], own() * 6); pools.push({ x: p[0], z: p[2], r: 4.6, y: (x, z) => landY(x, z) + lift }); dummy.position.set(p[0], p[1] - 0.03, p[2]); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); return [dummy.matrix.clone(), 0xffffff]; });
+  if (!at.length) return; const bulbs = at.map(p => { bag.put('lamp', [p[0], p[1] - 0.03, p[2]], own() * 6); pools.push({ x: p[0], z: p[2], r: 4.6, y: p[3] || ((x, z) => landY(x, z) + lift) }); dummy.position.set(p[0], p[1] - 0.03, p[2]); dummy.rotation.set(0, 0, 0); dummy.scale.set(1, 1, 1); dummy.updateMatrix(); return [dummy.matrix.clone(), 0xffffff]; });
   flushIM(bulbs, LAMP_BULB, lampMat, false); lightPools(pools); const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([].concat(...at.map(p => [p[0], p[1] + 4.12, p[2]])), 3)); world.add(new THREE.Points(g, haloMat));
 }
 /* 廣場上的小水池 */

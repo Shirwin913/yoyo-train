@@ -20,6 +20,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:-appl
 #mmWrap{position:absolute;right:18px;top:18px;padding:8px;border-radius:50%}
 #minimap{width:150px;height:150px;border-radius:50%;display:block}
 #btns{position:absolute;right:18px;bottom:18px;display:grid;grid-template-columns:repeat(3,auto);gap:8px;pointer-events:auto}
+#bHide{grid-column:1/-1}
 .b{pointer-events:auto;border:none;color:#fff;font:inherit;font-size:13px;padding:10px 12px;cursor:pointer;display:flex;flex-direction:column;align-items:center;gap:3px;min-width:64px;transition:transform .1s,background .2s}
 .b span{font-size:20px;line-height:1}
 .b:hover{background:rgba(40,46,66,.65)}
@@ -93,6 +94,7 @@ html,body{margin:0;height:100%;overflow:hidden;background:#000;font-family:-appl
 #help b{background:rgba(255,255,255,.15);padding:1px 7px;border-radius:5px}
 @media (max-width:760px){
  #btns{grid-template-columns:repeat(5,auto);gap:6px;right:10px;bottom:auto;top:138px}
+ #bHide{grid-column:auto}
  #btns .b{min-width:52px;padding:7px 6px;font-size:11px}
  #btns .b span{font-size:17px}
  #mmWrap{right:10px;top:10px;padding:5px}

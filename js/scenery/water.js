@@ -39,7 +39,6 @@ void main(){
   gl_FragColor = vec4(mix(c, fogColor, ff), mix(alpha, 1.0, ff));
 }` }));
   let mesh = null, tiles = [], ground = null;
-  const frustum = new THREE.Frustum(), pv = new THREE.Matrix4();
   const dir = new THREE.Vector3(), up = new THREE.Vector3(), plane = new THREE.Plane(), cp = new THREE.Vector4(), qv = new THREE.Vector4();
 
   /* 用和地形相同的格子建水面，這樣每一點的水深都準確，岸邊才接得起來 */
@@ -60,25 +59,32 @@ void main(){
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3)); g.setAttribute('aDepth', new THREE.BufferAttribute(dep, 1)); g.setIndex(idx);
     mesh = new THREE.Mesh(g, mat); mesh.frustumCulled = false; mesh.renderOrder = -1; world.add(mesh);
+    mesh.onBeforeRender = (r, s, cam) => { if (cam === camera && !look.wait) { gl.beginQuery(gl.ANY_SAMPLES_PASSED, look.q); look.on = true; } };
+    mesh.onAfterRender = () => { if (look.on) { gl.endQuery(gl.ANY_SAMPLES_PASSED); look.on = false; look.wait = true; } };
   }
+  /* 水面常常整片被山或房子擋住。畫水面時順便請顯示卡看有沒有任何一點露出來，下一格讀結果，沒有就不算倒影 */
+  const gl = renderer.getContext(), look = { q: gl.createQuery(), on: false, wait: false, seen: true };
+  function peek() { if (look.wait && gl.getQueryParameter(look.q, gl.QUERY_RESULT_AVAILABLE)) { look.seen = !!gl.getQueryParameter(look.q, gl.QUERY_RESULT); look.wait = false; } return look.seen; }
 
   /* 地形改過之後，重新量這些格點的水深 */
   function sound(cells) { const dep = mesh.geometry.attributes.aDepth; for (const i of cells) dep.array[i] = waterY - ground.getY(i); }
 
   /* 700 公尺內看得到水面才需要算倒影 */
-  function inView() {
-    camera.updateMatrixWorld();
-    frustum.setFromProjectionMatrix(pv.multiplyMatrices(camera.projectionMatrix, pv.copy(camera.matrixWorld).invert()));
-    return tiles.some(b => b.distanceToPoint(camera.position) < 700 && frustum.intersectsBox(b));
-  }
+  const inView = () => tiles.some(b => b.distanceToPoint(camera.position) < 700 && VIEW.intersectsBox(b));
 
+  const last = { w: 0, at: new THREE.Vector3(), turn: new THREE.Quaternion(), fov: 0 };
+  /* 遠處只有山、林子、城堡和發電站的倒影看得出來，其他東西超過 300 公尺就略過 */
+  function tooFar(o) { const m = o.material, b = o.geometry && o.geometry.boundingSphere; return b && !o.position.lengthSq() && m !== terrMatRef && m !== forestMat && m !== castleMat && m !== hydroMat && o !== mesh && b.center.distanceTo(camera.position) - b.radius > 300; }
   /* 把攝影機鏡射到水面下再畫一次場景，得到倒影 */
   function renderReflection(on) {
     if (!mesh) return;
-    const need = on && inView();
+    const need = on && peek() && inView();
     mat.uniforms.useRef.value = need ? 1 : 0;
-    if (!need) return;
-    const small = [...TRACK_LOD, ...SMALL_LOD, ...nearFoliage, [0, GR.inst], [0, GR.sward], ...GR.flora.meshes.map(m => [0, m])].filter(e => e[1] && e[1].visible); /* 倒影裡看不出道碴與草 */
+    if (!need) { last.w = 0; return; }
+    /* 倒影隔一格才重畫。取樣時用的是畫那一格的鏡頭位置，所以不會錯開；鏡頭突然轉動或移動就馬上重畫 */
+    if (last.w && last.at.distanceToSquared(camera.position) < 1 && Math.abs(last.turn.dot(camera.quaternion)) > 0.9998 && last.fov === camera.fov) { last.w = 0; return; }
+    last.w = 1; last.at.copy(camera.position); last.turn.copy(camera.quaternion); last.fov = camera.fov;
+    const small = [...TRACK_LOD, ...SMALL_LOD, ...nearFoliage, ...GR.meshes.map(m => [0, m]), ...world.children.filter(tooFar).map(m => [0, m])].filter(e => e[1] && e[1].visible); /* 倒影裡看不出道碴與草 */
     for (const e of small) e[1].visible = false;
     drawReflection();
     for (const e of small) e[1].visible = true;
@@ -100,7 +106,7 @@ void main(){
     qv.set((Math.sign(cp.x) + P[8]) / P[0], (Math.sign(cp.y) + P[9]) / P[5], -1, (1 + P[10]) / P[14]);
     cp.multiplyScalar(2 / cp.dot(qv));
     P[2] = cp.x; P[6] = cp.y; P[10] = cp.z + 1; P[14] = cp.w;
-    const hidden = [mesh, GR.inst, GR.sward, ...GR.flora.meshes, rain].filter(o => o && o.visible);
+    const hidden = [mesh, rain].filter(o => o && o.visible);
     hidden.forEach(o => o.visible = false);
     renderer.setRenderTarget(rt); renderer.render(scene, vc);
     hidden.forEach(o => o.visible = true);

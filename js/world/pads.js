@@ -4,7 +4,7 @@
 
 /* 每塊平地：x、z 是中心，ry 是正面的方向，hw、hd 是半寬與半深，round 是圓角的半徑，y 是高度，flat 是四周多留的平地。
    drop 是 [陡坡的斜率, 陡坡的深度, 再往外的斜率]，rise 是往高處削出來的坡度；
-   cut 的只往下挖，不填高 */
+   cut 的只往下挖，不填高；near 是離鐵道多近開始收、多遠才完全整平 */
 const PADS = [];
 /* 離平地邊緣多遠；0 是在平地上 */
 function padGap(P, x, z) {
@@ -15,13 +15,13 @@ function padLift(x, z, h) {
   for (const P of PADS) {
     if ((x - P.x) ** 2 + (z - P.z) ** 2 > P.far * P.far) continue;
     const d = padGap(P, x, z) * (1 + 0.24 * Math.sin(x * 0.093 + P.ph) * Math.cos(z * 0.107 - P.ph)), [a, deep, b] = P.drop, low = P.cut ? -1e9 : P.y - Math.min(d * a, deep) - Math.max(0, d - deep / a) * b;
-    h = lerp(h, clamp(h, low, P.y + d * P.rise), smooth(20, 50, trackDist(x, z)) * smooth(P.far, P.far - 25, Math.hypot(x - P.x, z - P.z)));
+    h = lerp(h, clamp(h, low, P.y + d * P.rise), smooth(...P.near, trackDist(x, z)) * smooth(P.far, P.far - 25, Math.hypot(x - P.x, z - P.z)));
   }
   return h;
 }
 function levelGround(P) {
-  P.c = Math.cos(P.ry); P.s = Math.sin(P.ry); P.ph = (P.x * 0.37 + P.z * 0.19) % 6.28; P.far = Math.hypot(P.hw, P.hd) + P.flat + 120;
-  reshape(P.x, P.z, P.far, () => PADS.push(P), (x, z) => smooth(12, 0, padGap(P, x, z)) * smooth(20, 50, trackDist(x, z))); return P;
+  P.c = Math.cos(P.ry); P.s = Math.sin(P.ry); P.ph = (P.x * 0.37 + P.z * 0.19) % 6.28; P.far = Math.hypot(P.hw, P.hd) + P.flat + 120; P.near = P.near || [20, 50];
+  reshape(P.x, P.z, P.far, () => PADS.push(P), (x, z) => smooth(12, 0, padGap(P, x, z)) * smooth(...P.near, trackDist(x, z))); return P;
 }
 
 /* change() 會改變地形的公式；把它造成的差值加到半徑 r 以內的網格。exact(x, z) 是 1 的地方完全照新的公式，蓋掉原本的溝紋 */

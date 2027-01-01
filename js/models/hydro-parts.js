@@ -50,7 +50,7 @@ function insulator(h, k) {
   const n = Math.round(h / 0.17), p = [[0.05, 0]]; k = k || 1; for (let i = 0; i < n; i++) { const y = i * h / n; p.push([0.06 * k, y + 0.01], [0.17 * k, y + 0.035], [0.18 * k, y + 0.055], [0.065 * k, y + 0.1]); } p.push([0.05, h], [0, h]); return as(SK.paint, lathe(p, 12));
 }
 /* 格子鋼構的柱子或橫梁：a 到 b，w 是半寬 */
-function lattice(F, a, b, w, col) {
+function trussBar(F, a, b, w, col) {
   const d = b.map((v, i) => v - a[i]), len = Math.hypot(...d), up = Math.abs(d[1]) > len * 0.7, n = Math.max(2, Math.round(len / (w * 2.6))), at = (t, i, j) => { const c = a.map((v, k) => v + d[k] * t); return up ? [c[0] + i * w, c[1], c[2] + j * w] : [c[0], c[1] + i * w, c[2] + j * w]; }, bar = (p, q, r) => F(as(SK.iron, limb(p, q, r, r, 5)), col);
   for (const i of [-1, 1]) for (const j of [-1, 1]) bar(at(0, i, j), at(1, i, j), 0.055);
   for (let k = 0; k < n; k++) for (const [p, q] of [[[-1, -1], [1, -1]], [[1, -1], [1, 1]], [[1, 1], [-1, 1]], [[-1, 1], [-1, -1]]]) { const f = k % 2; bar(at(k / n, ...(f ? p : q)), at((k + 1) / n, ...(f ? q : p)), 0.03); bar(at(k / n, ...p), at(k / n, ...q), 0.03); }

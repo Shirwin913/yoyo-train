@@ -15,7 +15,7 @@ function buildLawn(houses) {
   const { n, cell, plots } = LAWN, data = LAWN.map.image.data, M = TOWN_MAP, N = M.n, off = (N - n * cell) / 2, wavy = makeNoise(mulberry32(seed ^ 0x1a35));
   data.fill(0); LAWN.from.value.set(M.x + off, M.z + off);
   /* 每一格離最近的房子或鋪面多遠（公尺） */
-  const far = new Float32Array(N * N).fill(99); for (let k = 0; k < far.length; k++) if (M.c[k] & 1) far[k] = 0;
+  const far = new Float32Array(N * N).fill(99); for (let k = 0; k < far.length; k++) if (M.c[k] & 1 && passGap(M.x + k % N, M.z + Math.floor(k / N)) > 2.5) far[k] = 0; /* 山路旁邊是自然的草地 */
   for (let j = 1; j < N - 1; j++) for (let i = 1, k = j * N + 1; i < N - 1; i++, k++) far[k] = Math.min(far[k], far[k - 1] + 1, far[k - N] + 1, far[k - N - 1] + 1.414, far[k - N + 1] + 1.414);
   for (let j = N - 2; j > 0; j--) for (let i = N - 2, k = j * N + i; i > 0; i--, k--) far[k] = Math.min(far[k], far[k + 1] + 1, far[k + N] + 1, far[k + N + 1] + 1.414, far[k + N - 1] + 1.414);
   /* 每一家照自己房子的方向割草 */
@@ -60,9 +60,10 @@ const LAWN_TILE = (() => {
   return bladeGeo({ P, C, N });
 })();
 const LAWN_KIND = [{ geo: LAWN_TILE, per: 1, mat: blowGrass(foliage(bladeMat()), [8, 15], 0.3, true) }];
-function fillLawn(k, wx, wz) {
-  const cs = GR.lawn.cs, S = GR.lawn.store[0], x = (wx + 0.5) * cs, z = (wz + 0.5) * cs; S.on[k] = 0; if (!onLawn(x, z) || !grassOk(x, z, terrainH(x, z))) return;
+GRASS.push(GR.lawn = { cs: 0.8, R: 3, kinds: LAWN_KIND, fill: fillLawn });
+function fillLawn(wx, wz) {
+  const cs = GR.lawn.cs, x = (wx + 0.5) * cs, z = (wz + 0.5) * cs; if (!onLawn(x, z) || !grassOk(x, z, terrainH(x, z))) return;
   const e = 0.4, d = LAWN.map.image.data, q = lawnCell(x, z), t = (0.93 + 0.14 * d[q + 2] / 255) * (0.88 + 0.24 * d[q + 1] / 255);
   dummy.position.set(x, groundY(x, z), z); dummy.quaternion.setFromUnitVectors(_up, _v3g.set(groundY(x - e, z) - groundY(x + e, z), 2 * e, groundY(x, z - e) - groundY(x, z + e)).normalize()).multiply(_q.setFromAxisAngle(_up, Math.floor(gh(wx, wz, 77) * 4) * Math.PI / 2)); dummy.scale.set(1, 1, 1); dummy.updateMatrix();
-  dummy.matrix.toArray(S.m, k * 16); S.c.fill(t, k * 3, k * 3 + 3); S.on[k] = 1;
+  _gc.setRGB(t, t, t); sprout(0);
 }

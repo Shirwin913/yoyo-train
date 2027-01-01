@@ -49,7 +49,6 @@ function applyEnvHQ(d,s,el){
   scene.fog.color.copy(cBot).convertSRGBToLinear();
   skyMat.uniforms.sunCol.value.copy(sun.color).multiplyScalar(smooth(-0.10,0.06,el)*(1-rainAmt*0.95)*1.5);
   skyMat.uniforms.t.value=elapsed;skyMat.uniforms.rain.value=rainAmt;
-  skyMat.uniforms.samples.value=POST.quality.level===0?16:24;
   headlight.intensity=(locoTun>0.3||nightF>0.4||rainAmt>0.5?1:0.15)*Math.max(nightF,locoTun,rainAmt*0.5)*lerp(9,4.5,locoTun);
   const lit=smooth(0.25,0.75,nightF+rainAmt*0.3);windowMat.emissiveIntensity=lit*1.6;lampMat.emissiveIntensity=lit*4;carLampMat.emissiveIntensity=0.4+Math.max(lit,camTun)*2;CABIN.value=Math.max(lit,camTun,locoTun)*0.5;HALL_LIT.value=lit*0.36;AWNING_LIT.value=lit*0.2;FLOOD.value=lit*0.62;awningPool.opacity=lit*0.38;
   const lamps=Math.max(lit,locoTun);

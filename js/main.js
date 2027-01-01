@@ -12,7 +12,9 @@ function updScenery(dt){WATER_TEX.offset.x=(WATER_TEX.offset.x+dt*0.004)%1;WATER
 let last=performance.now(),uiT=0,elapsed=0;
 let frameN=0,errShown=false;function showErr(m){try{const el=$('err');el.style.display='block';el.textContent=String(m).slice(0,700);}catch(_){}}
 addEventListener('error',e=>{if(e&&e.message)showErr('錯誤：'+e.message);});
-function frame(now){requestAnimationFrame(frame);try{frameBody(now);}catch(e){if(!errShown){errShown=true;console.error(e);showErr('錯誤：'+(e&&e.message));}try{renderer.render(scene,camera);}catch(_){}}
+/* 兩格之間至少隔幾毫秒。省電、還在開始畫面、視窗不在最前面時每秒 30 格就夠；高更新率的螢幕也不必畫到 120、144 格 */
+const paceMs=()=>eco||(!started&&!previewing)||!document.hasFocus()?30:11;
+function frame(now){requestAnimationFrame(frame);if(now-last<paceMs())return;try{frameBody(now);}catch(e){if(!errShown){errShown=true;console.error(e);showErr('錯誤：'+(e&&e.message));}try{renderer.render(scene,camera);}catch(_){}}
   if(frameN===40||frameN===160){try{const gl=renderer.getContext();const W=gl.drawingBufferWidth,H=gl.drawingBufferHeight;const px=new Uint8Array(4);let white=0,n=0,same=0,f0=-1;
     for(let yy=1;yy<6;yy++)for(let xx=1;xx<6;xx++){gl.readPixels(Math.floor(W*xx/6),Math.floor(H*yy/6),1,1,gl.RGBA,gl.UNSIGNED_BYTE,px);n++;const k=px[0]+px[1]+px[2];if(k>=720)white++;if(f0<0)f0=k;if(Math.abs(k-f0)<6)same++;}
     if(white>=n-2||(same===n&&f0>650))showErr('偵測到畫面全白。請更新顯示卡驅動程式或瀏覽器後再試。');}catch(_){}}
@@ -98,7 +100,7 @@ function frameBody(now){let dt=(now-last)/1000;last=now;dt=clamp(dt,0,0.05);elap
   /* 近裁切面盡量放遠，遠處的深度才夠精細，玻璃和牆面才不會互相閃爍。駕駛室和隧道裡東西貼得近，要收回來 */
   const clip=view===1||view===2?(view===1&&train.kind==='electric'?0.12:0.25):camTun>0.01?0.15:view===3?0.5:clamp(orbitDist*0.02,0.5,1.5);
   if(camera.near!==clip){camera.near=clip;camera.updateProjectionMatrix();}
-  updTown(dt);updWestern(dt);updWestLife(dt);updHill(dt);updGrass();updLOD();updTunnels();applyEnv();updEnv(dt);updRain(dt);
+  updTown(dt);updWestern(dt);updWestLife(dt);updHill(dt);aimView();updGrass();updLOD();updCasters(VIEW);updTunnels();applyEnv();updEnv(dt);updRain(dt);
   skyGroup.position.copy(camera.position);
   {const c=snapShadow(lp);sun.target.position.copy(c);sun.position.copy(c).addScaledVector(sunDir,450);}moonL.target.position.copy(lp);moonL.position.copy(lp).addScaledVector(sunDir,-300);
   uiT-=dt;if(uiT<0){uiT=0.1;const kmh=speed*3.6;$('spd').innerHTML=Math.round(kmh)+'<small>km/h</small>';$('thrBar').style.width=(throttle*100)+'%';$('thrTxt').textContent='動力 '+Math.round(throttle*100)+'%';

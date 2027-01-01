@@ -172,7 +172,7 @@ function previewSite(site){
     let best=-Infinity;
     for(let s=0;s<L;s+=8){
       const i=idxOf(s);
-      if(BR[i]>0.2||TUL[i]>0.1)continue;
+      if(BR[i]>0.2||TUL[i]>0.1||stations.some(st=>Math.abs(((s-st.sc)%L+1.5*L)%L-L/2)<130))continue; /* 車站前後拍不到山林 */
       const pole=(s+14)%48;if(pole<9||pole>39)continue; /* 避開鏡頭前的電報桿（railside.js 每 48 公尺一根） */
       const f=frameAt(s-6,-8),h=terrainH(f.x,f.z);
       const score=3*FOR+NORD-2*TOWN-2*BIO-Math.abs(h-f.y)*0.3-Math.abs(TT[i*3+1])*3+photoLight(f.hd,[0.62]).score*0.8;

@@ -11,6 +11,8 @@ function setAuto(a){auto=a;$('bAuto').classList.toggle('on',a);if(a)cruise=clamp
 function horn(){initAudio();whistle();for(let i=0;i<10;i++)setTimeout(()=>puff(1.2),i*60);}
 function cycleTime(){timeIdx=(timeIdx+1)%TIMES.length;const T=TIMES[timeIdx];$('timeLbl').textContent=T.n;cycle=T.t===null;if(!cycle)todTarget=T.t;toast(cycle?'🌗 日夜循環開啟（約 4 分鐘一天）':'🕰️ '+T.n,2);}
 function toggleRain(){rainOn=!rainOn;if(!rainOn)rainbowT=60;$('bRain').classList.toggle('on',rainOn);toast(rainOn?'🌧️ 下起了雨…':'☀️ 雨停了',2);}
+let eco=false;try{eco=localStorage.getItem('yoyo-eco')==='1';}catch(_){} $('bEco').classList.toggle('on',eco);
+function toggleEco(){eco=!eco;$('bEco').classList.toggle('on',eco);toast(eco?'🍃 省電：每秒 30 格，顯示卡用量約減半':'🍃 省電已關閉',3);try{localStorage.setItem('yoyo-eco',eco?'1':'0');}catch(_){}}
 function toggleMute(){initAudio();muted=!muted;$('muteIco').textContent=muted?'🔇':'🔊';if(master)master.gain.value=muted?0:0.7;}
 function toggleHide(){$('ui').classList.toggle('hidden');}
 /* 換列車；選過的會記在瀏覽器裡 */
@@ -20,7 +22,7 @@ for(const b of document.querySelectorAll('#trains button'))b.onclick=()=>chooseT
 $('bTrain').onclick=$('tourTrain').onclick=nextTrain;
 function newMap(){$('loading').classList.remove('gone');setTimeout(()=>{genWorld(Math.floor(Math.random()*999999));resetTrain();$('loading').classList.add('gone');toast('🗺️ 歡迎來到 '+stations[0].name+'站',3);},60);}
 $('bView').onclick=()=>setView((view+1)%4);
-$('bHorn').onclick=horn;$('bAuto').onclick=()=>setAuto(!auto);$('bTime').onclick=cycleTime;$('bRain').onclick=toggleRain;$('bNew').onclick=newMap;$('bMute').onclick=toggleMute;
+$('bHorn').onclick=horn;$('bAuto').onclick=()=>setAuto(!auto);$('bTime').onclick=cycleTime;$('bRain').onclick=toggleRain;$('bNew').onclick=newMap;$('bMute').onclick=toggleMute;$('bEco').onclick=toggleEco;
 let lastZone=-1;const ZN=['','🏰 童話小鎮','🏔️ 北歐雪山','🌲 北歐峽灣森林','🏜️ 美西大峽谷'];
 $('bHide').onclick=()=>{toggleHide();toast('🫥 放空模式：按 U 或點兩下畫面恢復介面',3);};
 const hold=(id,set)=>{const el=$(id);const on=e=>{e.preventDefault();set(true);},off=()=>set(false);el.addEventListener('pointerdown',on);el.addEventListener('pointerup',off);el.addEventListener('pointerleave',off);el.addEventListener('pointercancel',off);};
@@ -36,7 +38,7 @@ addEventListener('keydown',e=>{if(previewing){
   }
   if(e.repeat){keys[e.code]=true;return;}keys[e.code]=true;
   switch(e.code){case'KeyC':case'KeyV':setView((view+1)%4);break;case'KeyH':horn();break;case'KeyA':setAuto(!auto);break;case'KeyT':cycleTime();break;case'KeyR':toggleRain();break;
-    case'KeyN':newMap();break;case'KeyG':nextTrain();break;case'KeyM':toggleMute();break;case'KeyU':toggleHide();break;case'Digit1':setView(0);break;case'Digit2':setView(1);break;case'Digit3':setView(2);break;case'Digit4':setView(3);break;}
+    case'KeyN':newMap();break;case'KeyG':nextTrain();break;case'KeyM':toggleMute();break;case'KeyE':toggleEco();break;case'KeyU':toggleHide();break;case'Digit1':setView(0);break;case'Digit2':setView(1);break;case'Digit3':setView(2);break;case'Digit4':setView(3);break;}
   if(['Space','ArrowUp','ArrowDown'].includes(e.code))e.preventDefault();});
 addEventListener('keyup',e=>{keys[e.code]=false;});
 function clearInput(){for(const code in keys)keys[code]=false;upHeld=downHeld=brakeHeld=false;drag=null;}
