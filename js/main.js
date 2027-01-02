@@ -112,16 +112,20 @@ function frameBody(now){let dt=(now-last)/1000;last=now;dt=clamp(dt,0,0.05);elap
     drawMinimap();if(view===1&&train.kind!=='steam')drawDash();}
   if(toastT>0){toastT-=dt;if(toastT<=0)$('toast').classList.remove('show');}
   if(vnT>0){vnT-=dt;if(vnT<=0)$('viewName').classList.remove('show');}
-  SITE_LIGHT.update();renderFrame();
+  renderFrame();
   if(capturePending)capturePhoto();
 }
 const routeParams=new URLSearchParams(location.search);
 const routeSeed=routeParams.get('seed');
 {let id=routeParams.get('train');try{id=id||localStorage.getItem('yoyo-train');}catch(_){}chooseTrain(TRAINS[id]?id:'steam');}
-genWorld(/^\d{1,6}$/.test(routeSeed)?Number(routeSeed):Math.floor(Math.random()*999999));
-resetTrain();setView(3);if(routeParams.has('photo'))previewSite(routeParams.get('photo'));$('viewName').classList.remove('show');
-if(POST)POST.resize();
-requestAnimationFrame(frame);
+/* 照片到齊才畫得出樹冠，所以從這裡才開始產生地圖 */
+PHOTO.done().then(()=>{
+  growTrees();CROWD.ready();
+  genWorld(/^\d{1,6}$/.test(routeSeed)?Number(routeSeed):Math.floor(Math.random()*999999));
+  resetTrain();setView(3);if(routeParams.has('photo'))previewSite(routeParams.get('photo'));$('viewName').classList.remove('show');
+  if(POST)POST.resize();
+  requestAnimationFrame(frame);
+}).catch(e=>{console.error(e);showErr('錯誤：'+(e&&e.message));});
 /* 除錯與測試用的入口 */
 window.__T={genWorld,resetTrain,get world(){return world},get stations(){return stations},get bridges(){return bridges},get tunnels(){return tunnels},get crossings(){return crossings},get fields(){return fields},
   set sHead(v){sHead=v;placeTrain();},get sHead(){return sHead},get L(){return L},setView,set tod(v){tod=v;todTarget=v;},set auto(v){auto=v},set speed(v){speed=v},get renderer(){return renderer},get loco(){return loco},camera,frameAt,terrainH};

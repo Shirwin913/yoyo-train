@@ -20,7 +20,7 @@ function planCastle(spots) {
     if (bad) continue; hs.sort((a, b) => a - b); const y = hs[Math.floor(hs.length * 0.66)], work = hs.reduce((a, v) => a + Math.abs(v - y), 0) / hs.length, land = clamp(baseH(...at(0, KEEP.fore)), y - 7, y - 2);
     let tall = 0; for (let k = 0; k < 12; k++) tall = Math.max(tall, baseH(x + Math.cos(k * 0.524) * 110, z + Math.sin(k * 0.524) * 110) - y - 30);
     let seen = 0; for (const e of eyes) { let ok = true; for (let t = 0.1; t < 0.9 && ok; t += 0.05) ok = baseH(lerp(e.x, x, t), lerp(e.z, z, t)) < lerp(e.y + 3.5, y + 30, t); if (ok) seen++; }
-    const score = 0.6 * Math.min(110, y - townC[2]) + 6 * seen - 1.7 * work - 0.6 * tall - 0.05 * Math.abs(Math.hypot(x - townC[0], z - townC[1]) - 420); if (!best || score > best.score) best = { x, z, ry, y, land, score, at, seen, work, tall };
+    const score = 0.6 * Math.min(110, y - townC[2]) + 6 * seen - 1.7 * work - 0.6 * tall - 0.05 * Math.abs(Math.hypot(x - townC[0], z - townC[1]) - 465); if (!best || score > best.score) best = { x, z, ry, y, land, score, at, seen, work, tall };
   }
   return best;
 }
@@ -125,6 +125,6 @@ function castleModel(C) {
 }
 /* 交給 core/sitelight.js 算光影 */
 function lightSites() {
-  const C = KEEP.view, P = HYDRO.view; if (C) SITE_LIGHT.add(C, [78, 82, -34, 156, 20], [...C.body, C.crag], C.fine); if (P) SITE_LIGHT.add(P, [102, 76, -4, P.drop + 38, -14], [...P.body, P.crag], P.fine);
+  const C = KEEP.view, P = HYDRO.view; if (C) SITE_LIGHT.add(C, [78, 82, -34, 156, 20], [...C.body, C.crag], C.fine); if (P) SITE_LIGHT.add(P, [Math.max(...P.ends) + 4, 72, -6, P.P + 44, 34], [...P.body, P.crag], P.fine);
   SITE_LIGHT.bake();
 }

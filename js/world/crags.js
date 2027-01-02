@@ -1,4 +1,4 @@
-/* 山崖：城堡山和瀑布的崖壁，改鋪一公尺見方的細網格，長出一層層岩階、直立的岩肋和裂縫。
+/* 山崖：城堡山、水壩的峽谷和瀑布的崖壁，改鋪一公尺見方的細網格，長出一層層岩階、直立的岩肋和裂縫。
    其他地方的地形一格是六公尺，看得出一片片的大三角形。每一塊的邊緣都接回原本的地形，沒有縫隙 */
 'use strict';
 
@@ -42,7 +42,7 @@ function cragPatch(x, z, r, k, calm, dig, road) {
       if (line > waterY + 0.6) h = Math.max(h, waterY + 0.5);
     }
     if (road) { const i = Math.min(nx - 1, Math.floor(u / k)), j = Math.min(nz - 1, Math.floor(v / k)); h = lerp(line, Math.min(h, passCut(X, Z)), Math.min(1, 3 * mix4(hem, 1, i, j, u / k - i, v / k - j, 0, nx + 1))); }
-    y[q] = h; P.set([X, h, Z], q * 3);
+    y[q] = h; P[q * 3] = X; P[q * 3 + 1] = h; P[q * 3 + 2] = Z;
   }
   const blur = (A, s, len, step) => { const o = new Float32Array(A.length); for (let r = 0; r < A.length / len; r++) { const at = step === 1 ? r * len : r; let t = 0; for (let i = -s; i <= s; i++) t += A[at + clamp(i, 0, len - 1) * step]; for (let i = 0; i < len; i++) { o[at + i * step] = t / (2 * s + 1); t += A[at + Math.min(len - 1, i + s + 1) * step] - A[at + Math.max(0, i - s) * step]; } } return o; }, near = blur(blur(y, 2, n, 1), 2, m, n), far = blur(blur(y, 6, n, 1), 6, m, n);
   const NOR = new Float32Array(n * m * 3), C = new Float32Array(n * m * 3), LAND = new Float32Array(n * m * 4), I = [];
@@ -62,12 +62,12 @@ function pathGap(pts, x, z) {
   let best = 1e9, t = 0; for (let i = 0; i + 1 < pts.length; i++) { const a = pts[i], b = pts[i + 1], dx = b[0] - a[0], dz = b[2] - a[2], u = clamp(((x - a[0]) * dx + (z - a[2]) * dz) / (dx * dx + dz * dz || 1), 0, 1), d = Math.hypot(x - a[0] - dx * u, z - a[2] - dz * u); if (d < best) { best = d; t = (i + u) / (pts.length - 1); } }
   return { d: best, t };
 }
-/* 道路都鋪好以後動工：先城堡山，再一座座瀑布（山路旁的在 passes.js 已經做好）。被細網格取代的地方，從原本的地形拿掉 */
+/* 道路都鋪好以後動工：先城堡山和水壩兩旁的峽谷，再一座座瀑布（山路旁的在 passes.js 已經做好）。被細網格取代的地方，從原本的地形拿掉 */
 function buildCrags() {
-  const G = GROUND, C = KEEP.view, w = G.seg + 1; if (C) C.crag = cragPatch(C.x, C.z, 175, 5, () => 1);
+  const G = GROUND, C = KEEP.view, w = G.seg + 1, D = HYDRO.view; if (C) C.crag = cragPatch(C.x, C.z, 175, 5, () => 1); if (D) { const q = D.at(0, 42); D.crag = cragPatch(q[0], q[1], 135, 6, () => 1); }
   for (const f of falls) {
-    const a = f.path[0], b = f.path[f.path.length - 1], run = Math.hypot(b[0] - a[0], b[2] - a[2]), P = f.big ? HYDRO.view : null, wide = f.big ? 11 : 4;
-    f.crag = cragPatch((a[0] + b[0]) / 2, (a[2] + b[2]) / 2, run / 2 + (P ? 92 : 46), P ? 6 : 5, (x, z) => P && P.pipes ? smooth(10, 18, pathGap(P.pipes, x, z).d) : 1, (x, z) => { const { d, t } = pathGap(f.path, x, z); return [(P ? 3.4 : 2.2) * Math.exp(-((d / wide) ** 2)) * smooth(0, 0.12, t), smooth(wide * 2.6, wide * 0.8, d)]; }); if (P) P.crag = f.crag;
+    const a = f.path[0], b = f.path[f.path.length - 1], run = Math.hypot(b[0] - a[0], b[2] - a[2]), wide = 4; if (f.big) continue;
+    cragPatch((a[0] + b[0]) / 2, (a[2] + b[2]) / 2, run / 2 + 46, 5, () => 1, (x, z) => { const { d, t } = pathGap(f.path, x, z); return [2.2 * Math.exp(-((d / wide) ** 2)) * smooth(0, 0.12, t), smooth(wide * 2.6, wide * 0.8, d)]; });
   }
   const idx = G.mesh.geometry.index.array, keep = []; for (let t = 0; t < idx.length; t += 3) { const q = Math.min(idx[t], idx[t + 1], idx[t + 2]), corner = q % w > Math.min(idx[t] % w, idx[t + 1] % w, idx[t + 2] % w) ? q - 1 : q; if (!G.taken[corner]) keep.push(idx[t], idx[t + 1], idx[t + 2]); } G.mesh.geometry.setIndex(keep); G.taken = null;
 }

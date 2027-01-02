@@ -2,10 +2,10 @@
    位置由地形決定，用自己的亂數，不影響其他東西 */
 'use strict';
 
-/* lots 是佔用的地方（植物、石頭、房子要避開），sites 是各個景點 [名稱, 沿線位置, x, z, 朝向]，view 是賞景預覽的位置，plan 是小鎮的規劃 */
+/* lots 是佔用的地方（植物、石頭、房子要避開，水庫也算），sites 是各個景點 [名稱, 沿線位置, x, z, 朝向]，view 是賞景預覽的位置，plan 是小鎮的規劃 */
 const WEST = { lots: [], sites: [], weeds: [], mesh: null, view: null, plan: null, pumps: [], fires: [], birds: [], roofs: [], flock: null };
 function resetWest() { for (const k of ['lots', 'sites', 'weeds', 'pumps', 'fires', 'birds', 'roofs']) WEST[k].length = 0; WEST.mesh = WEST.view = WEST.plan = WEST.flock = null; }
-function onWest(x, z, m) { for (const r of WEST.lots) { const dx = x - r.x, dz = z - r.z; if (Math.abs(dx) < r.r + m && Math.abs(dz) < r.r + m && Math.abs(dx * r.c - dz * r.s) < r.hw + m && Math.abs(dx * r.s + dz * r.c) < r.hd + m) return true; } return false; }
+function onWest(x, z, m) { if (drowned(x, z)) return true; for (const r of WEST.lots) { const dx = x - r.x, dz = z - r.z; if (Math.abs(dx) < r.r + m && Math.abs(dz) < r.r + m && Math.abs(dx * r.c - dz * r.s) < r.hw + m && Math.abs(dx * r.s + dz * r.c) < r.hd + m) return true; } return false; }
 /* rock 是山崖上的場地：城堡、發電站和瀑布，緊鄰著就是岩壁 */
 function westLot(x, z, ry, hw, hd, rock) { WEST.lots.push({ x, z, c: Math.cos(ry), s: Math.sin(ry), hw, hd, r: Math.hypot(hw, hd), rock }); }
 
@@ -45,7 +45,7 @@ const WEST_PROTO = (() => {
     for (const s of [-1, 1]) { A(RB(0.02, 0.42, 0.24, 0.01), 0x5a3420, s * 0.315, 1.08, 0.02); A(new THREE.TorusGeometry(0.075, 0.016, 6, 12).rotateY(Math.PI / 2), 0x3a2418, s * 0.335, 0.72, 0.06); A(RB(0.018, 0.2, 0.05, 0.005), 0x4a2a1a, s * 0.33, 0.86, 0.05); } A(CyX(0.075, 0.075, 0.55, 12), 0xa8895a, 0, 1.52, -0.36);
   });
   const rider = [[0xa8895a, 0x3f5670, 0x9c3f38], [0x2e2620, 0x9a5a3a, 0x31506e]].map(([hat, top, scarf], i) => make(A => { /* 騎在馬上的牛仔：坐姿的上半身，加上跨在兩側的腿 */
-    const col = { skin: SKIN[i], top, low: 0x37455a, hair: 0x2b1d14, extra: scarf }; figure((g, c) => A(g, typeof c === 'string' ? col[c] : c, 0, 0.95, -0.03), { sit: true, stetson: hat, bandana: true });
+    const col = { skin: SKIN[i], lip: lipOf(SKIN[i]), top, low: 0x37455a, hair: 0x2b1d14, extra: scarf }; figure((g, c) => A(g, typeof c === 'string' ? col[c] : c, 0, 0.95, -0.03), { sit: true, stetson: hat, bandana: true });
     for (const s of [-1, 1]) { A(limb([s * 0.12, 1.55, 0.0], [s * 0.36, 1.18, 0.24], 0.1, 0.075, 10), 0x37455a); A(limb([s * 0.36, 1.18, 0.24], [s * 0.36, 0.80, 0.05], 0.07, 0.055, 10), 0x5a3a24); A(RB(0.09, 0.09, 0.27, 0.035), 0x3a2418, s * 0.355, 0.75, 0.10); }
   }));
   /* 長角牛 */
@@ -169,7 +169,7 @@ function buildWestern(built, addHouse) {
     for (let i = 0; i + 1 < n; i++) for (let j = 0; j + 1 < cols.length; j++) ruts.push([rows[i][j], rows[i][j + 1], rows[i + 1][j + 1], rows[i + 1][j]]);
   }
 
-  function seated(list, x, y, z, ry) { const { own: o, one, col } = dress(own, true), A = grp(list.people = list.people || [], x, y, z, ry); figure((g, c) => A(g, typeof c === 'string' ? col[c] : c), { sit: true, stetson: one([0x5a4030, 0x2e2620, 0xa8895a]), boots: true, bandana: true, beard: o() < 0.4 }); }
+  const seated = (x, y, z, ry) => sitFolk(x, y, z, ry, own, true);
   buildWestTown({ own, pick, cowboy, dyed, add, trail, bag, dry, seated, sheet, draw, COAT });
 
   /* ---- 牧場 ---- */

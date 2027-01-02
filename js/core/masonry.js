@@ -20,25 +20,23 @@ const as = (k, g) => { g.userData.skin = k; return g; };
 let pieceNo = 0;
 function bakeSkin(g, k) {
   if (!g.attributes.normal) g.computeVertexNormals();
-  const p = g.attributes.position, n = g.attributes.normal, o = new Float32Array(p.count * 4), no = ++pieceNo;
+  const count = g.attributes.position.count, p = g.attributes.position.array, n = g.attributes.normal.array, o = new Float32Array(count * 4), no = ++pieceNo;
   if (OWN_GRAIN.has(k)) {
-    g.computeBoundingBox();
-    const lo = g.boundingBox.min.toArray(), hi = g.boundingBox.max.toArray(), s = lo.map((v, i) => hi[i] - v);
+    const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity]; for (let i = 0; i < count * 3; i++) { const v = p[i], e = i % 3; if (v < lo[e]) lo[e] = v; if (v > hi[e]) hi[e] = v; } const s = lo.map((v, i) => hi[i] - v);
     if (k === SK.glass) {
-      const h = s[0] < s[2] ? 2 : 0, ch = (lo[h] + hi[h]) / 2, cy = (lo[1] + hi[1]) / 2;
-      for (let i = 0; i < p.count; i++) o.set([(h ? p.getZ(i) : p.getX(i)) - ch, p.getY(i) - cy, s[h] < 0.2 || Math.abs(h ? n.getX(i) : n.getZ(i)) > 0.5 ? s[h] / 2 : 0, s[1] / 2 + 16 * (no % 900)], i * 4);
+      const h = s[0] < s[2] ? 2 : 0, ch = (lo[h] + hi[h]) / 2, cy = (lo[1] + hi[1]) / 2, half = s[h] / 2, tall = s[1] / 2 + 16 * (no % 900), flat = s[h] < 0.2;
+      for (let i = 0, a = 0, q = 0; i < count; i++, a += 3, q += 4) { o[q] = p[a + h] - ch; o[q + 1] = p[a + 1] - cy; o[q + 2] = flat || Math.abs(n[a + 2 - h]) > 0.5 ? half : 0; o[q + 3] = tall; }
     } else {
       const l = s.indexOf(Math.max(...s)), a = (l + 1) % 3, b = (l + 2) % 3, shift = (no * 0.618) % 1;
-      for (let i = 0; i < p.count; i++) { const q = [p.getX(i), p.getY(i), p.getZ(i)]; o.set([q[a] + q[b] + shift * 3, q[l] + shift * 7, k, 9], i * 4); }
+      for (let i = 0, v = 0, q = 0; i < count; i++, v += 3, q += 4) { o[q] = p[v + a] + p[v + b] + shift * 3; o[q + 1] = p[v + l] + shift * 7; o[q + 2] = k; o[q + 3] = 9; }
     }
   } else {
-    const round = g.type === 'CylinderGeometry' && g.parameters.radialSegments >= 8 && g.attributes.uv;
+    const round = g.type === 'CylinderGeometry' && g.parameters.radialSegments >= 8 && g.attributes.uv, uv = round && round.array;
     const girth = round ? Math.PI * (g.parameters.radiusTop + g.parameters.radiusBottom) : 0;
-    for (let i = 0; i < p.count; i++) {
-      const x = p.getX(i), y = p.getY(i), z = p.getZ(i), nx = n.getX(i), ny = n.getY(i), nz = n.getZ(i), f = Math.hypot(nx, nz);
-      if (f < 0.5) o.set([x, z, k, 9], i * 4);
-      else if (round) o.set([round.getX(i) * girth, y, k, y], i * 4);
-      else o.set([(x * nz - z * nx) / f, y / f, k, y], i * 4);
+    for (let i = 0, v = 0, q = 0; i < count; i++, v += 3, q += 4) {
+      const x = p[v], y = p[v + 1], z = p[v + 2], nx = n[v], nz = n[v + 2], f = Math.sqrt(nx * nx + nz * nz); o[q + 2] = k;
+      if (f < 0.5) { o[q] = x; o[q + 1] = z; o[q + 3] = 9; continue; } o[q + 3] = y;
+      if (round) { o[q] = uv[i * 2] * girth; o[q + 1] = y; } else { o[q] = (x * nz - z * nx) / f; o[q + 1] = y / f; }
     }
   }
   g.setAttribute('surf', new THREE.BufferAttribute(o, 4));
@@ -99,6 +97,7 @@ float blot = (texture2D(tpTex, sp * 0.061 + 0.13).g - 0.64) * 2.6;
 float spot = (texture2D(tpTex, sp * 0.37).g - 0.64) * 2.6;
 float streak = texture2D(tpTex, vec2(sp.x * 0.83, sp.y * 0.045)).g;
 float tpV = 0.0, gloss = 0.9, steel = 0.0, wall = 0.0, pool = 0.0, still = 0.0;
+Photo f; vec2 pn = vec2(0.0); /* 照片和它的法線 */
 if (vTone.w > 0.5) { /* 同一款房子，牆、屋瓦、門窗板各有自己的顏色 */
   float lum = dot(diffuseColor.rgb, vec3(0.3, 0.6, 0.1));
   if (kind == 1 && lum > 0.3) diffuseColor.rgb = WALL_TONE[int(vTone.x * 9.99)] * min(lum / 0.62, 1.12);
@@ -114,7 +113,8 @@ if (kind == 0) {
   vec4 t = SKIN(sp / 1.9, 0.0, 1.0 / 1.9);
   diffuseColor.rgb *= (0.90 + 0.17 * blot + 0.10 * spot) * (0.9 + 0.2 * t.r) * (1.0 - 0.42 * t.a);
   diffuseColor.rgb *= mix(vec3(1.0), vec3(1.05, 0.99, 0.88), clamp(blot, 0.0, 1.0));
-  tpV = t.r * 0.0065; wall = 1.0;
+  f = ONWALL(P_PLASTER, 0.43); diffuseColor.rgb = photoTint(f, P_PLASTER, diffuseColor.rgb, 0.0) * (0.86 + 0.28 * f.h); pn = f.n * 1.1;
+  tpV = t.r * 0.0025; wall = 1.0;
   float mend = smoothstep(0.02, 0.05, texture2D(tpTex, sp * vec2(0.043, 0.071) + vTone.xy * 7.0).g - 0.735);
   diffuseColor.rgb *= mix(vec3(1.0), vec3(0.90, 0.92, 0.93), mend); /* 後來補的灰泥，顏色略冷 */
   if (vTone.w > 0.5) {
@@ -126,31 +126,26 @@ if (kind == 0) {
     tpV += bare * (b.r * 0.009 - 0.016);
   }
 } else if (kind == 2) { /* 磚 */
-  vec4 t = textureGrad(skinTex, vec3(sp / vec2(0.9, 0.6), 1.0), gx / vec2(0.9, 0.6), gy / vec2(0.9, 0.6));
-  vec2 c = sp / vec2(0.225, 0.075); c.x += 0.5 * mod(floor(c.y), 2.0); c = floor(c);
-  float h1 = cellHash(c), h2 = cellHash(c + 37.0), seen = 1.0 - smoothstep(0.03, 0.10, foot);
-  vec3 brick = diffuseColor.rgb * (0.94 + 0.12 * blot) * mix(1.0, 0.62 + 0.72 * h1, seen) * (0.72 + 0.5 * t.g);
-  brick = mix(brick, brick * vec3(0.62, 0.55, 0.60), seen * step(0.86, h2));
-  brick = mix(brick, brick * vec3(1.16, 1.05, 0.86), seen * step(h2, 0.2));
-  brick = mix(vec3(dot(brick, vec3(0.3, 0.6, 0.1))), brick, 0.80); /* 老磚的紅沒有那麼飽和 */
+  f = ONWALL(P_BRICK, 0.3175); pn = f.n * 1.2;
+  vec3 brick = photoTint(f, P_BRICK, mix(vec3(lumOf(diffuseColor.rgb)), diffuseColor.rgb, 0.62) * (0.82 + 0.12 * blot), 0.14) * (0.80 + 0.34 * f.h);
   brick *= 1.0 - 0.30 * smoothstep(0.10, 0.60, blot + 0.4 * spot); /* 煤煙燻黑的一片片 */
-  diffuseColor.rgb = mix(brick, vec3(0.34, 0.31, 0.265) * (0.75 + 0.5 * t.b), t.a * 0.86);
-  float salt = smoothstep(0.30, 0.75, -blot + 0.5 * spot + 0.35 * (t.b - 0.5)); /* 返鹼的白霜 */
+  diffuseColor.rgb = brick;
+  float salt = smoothstep(0.30, 0.75, -blot + 0.5 * spot + 0.35 * (f.h - 0.5)); /* 返鹼的白霜 */
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.50, 0.46, 0.41), salt * 0.30);
-  tpV = t.r * 0.011; wall = 1.0;
+  wall = 1.0;
 } else if (kind == 3) { /* 砌石 */
-  vec4 t = SKIN(sp / 2.4, 2.0, 1.0 / 2.4);
-  diffuseColor.rgb *= (0.66 + 0.46 * t.g) * (0.92 + 0.15 * blot) * (0.78 + 0.42 * t.b);
-  diffuseColor.rgb *= mix(vec3(1.0), vec3(1.07, 0.98, 0.85), t.g);
-  diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45, t.a);
-  tpV = t.r * 0.019; wall = 1.0;
+  f = ONWALL(P_ASHLAR, 0.46); pn = f.n * 1.3;
+  diffuseColor.rgb = photoTint(f, P_ASHLAR, diffuseColor.rgb * 0.86 * (0.92 + 0.15 * blot), 0.25) * (0.74 + 0.50 * f.h);
+  wall = 1.0;
 } else if (kind == 4) { /* 木頭 */
   vec4 t = textureGrad(skinTex, vec3(sp / vec2(0.42, 1.9), 3.0), gx / vec2(0.42, 1.9), gy / vec2(0.42, 1.9));
-  diffuseColor.rgb *= (0.60 + 0.72 * t.g) * (0.95 + 0.14 * blot) * (1.0 - 0.45 * t.a);
-  tpV = t.r * 0.0042; gloss = 0.78;
+  f = ONPLANK(floor(sp.x / 0.24), fract(sp.x / 0.24), sp.y, gx.x / 0.24, gy.x / 0.24, gx.y, gy.y); pn = f.n * 0.9;
+  diffuseColor.rgb = photoTint(f, P_PLANK, diffuseColor.rgb, 0.15) * (0.80 + 0.28 * t.g) * (0.95 + 0.14 * blot) * (1.0 - 0.30 * t.a);
+  tpV = t.r * 0.0022; gloss = 0.78;
 } else if (kind == 5) { /* 屋瓦：瓦片本身是立體的，這裡只加石質紋理、苔與水痕 */
   vec4 t = SKIN(sp / 1.3, 0.0, 1.0 / 1.3);
   float moss = smoothstep(0.28, 0.85, blot + 0.55 * spot + 0.3 * (t.b - 0.5));
+  f = ONWALL(P_RUBBLE, 0.83); diffuseColor.rgb = mix(vec3(lumOf(diffuseColor.rgb)), diffuseColor.rgb, 0.80) * mix(vec3(1.0), f.c / PHOTO_AVG[P_RUBBLE], 0.42); pn = f.n * 0.5;
   diffuseColor.rgb *= (0.78 + 0.42 * t.r) * (0.95 + 0.17 * spot);
   diffuseColor.rgb *= 1.0 - 0.24 * smoothstep(0.62, 0.80, streak);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.115, 0.118, 0.045) * (0.6 + 0.8 * t.b), moss * 0.55);
@@ -165,7 +160,8 @@ if (kind == 0) {
   tpV = t.r * 0.0014 + rust * 0.0010; gloss = mix(0.42, 0.9, rust); steel = 0.25 * (1.0 - rust);
 } else if (kind == 7) { /* 石板鋪面 */
   vec4 t = SKIN(sp / 2.4, 4.0, 1.0 / 2.4);
-  diffuseColor.rgb *= (0.74 + 0.36 * t.g) * (0.94 + 0.14 * blot) * (0.84 + 0.3 * t.b);
+  f = ONWALL(P_ASPHALT, 0.61); Photo grime = ONWALL(P_PLASTER, 0.19); pn = f.n * 0.55;
+  diffuseColor.rgb *= (0.74 + 0.36 * t.g) * (0.94 + 0.14 * blot) * mix(vec3(1.0), f.c / PHOTO_AVG[P_ASPHALT], 0.65) * mix(vec3(1.0), grime.c / PHOTO_AVG[P_PLASTER], 0.8) * (0.9 + 0.2 * grime.h);
   diffuseColor.rgb *= mix(vec3(0.97, 0.99, 1.02), vec3(1.05, 0.99, 0.89), t.g);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.068, 0.052), t.a * 0.82);
   float soil = smoothstep(-0.10, 0.75, blot + 0.45 * spot);
@@ -174,25 +170,21 @@ if (kind == 0) {
   diffuseColor.rgb *= 1.0 - 0.32 * gum * (1.0 - smoothstep(0.008, 0.03, foot));
   tpV = t.r * 0.0062; gloss = 0.84 - 0.1 * t.g;
 } else if (kind == 8) { /* 小方石路面 */
-  vec4 t = textureGrad(skinTex, vec3(sp / vec2(0.96, 1.0), 5.0), gx / vec2(0.96, 1.0), gy);
-  vec2 c = sp / vec2(0.12, 0.1); c.x += 0.5 * mod(floor(c.y), 2.0);
-  float seen = 1.0 - smoothstep(0.03, 0.10, foot);
-  diffuseColor.rgb *= mix(1.0, 0.68 + 0.62 * cellHash(floor(c)), seen) * (0.93 + 0.17 * blot) * (0.8 + 0.4 * t.g);
-  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.082, 0.072, 0.050), t.a * 0.8);
-  tpV = t.r * 0.017; gloss = 0.80;
+  f = ONWALL(P_SETT, 0.66); pn = f.n * 1.5;
+  diffuseColor.rgb = photoTint(f, P_SETT, diffuseColor.rgb * 0.95 * (0.93 + 0.17 * blot), 0.25) * (0.66 + 0.62 * f.h);
+  gloss = 0.80;
 } else if (kind == 9 || kind == 10 || kind == 12) { /* 橫板、直板、企口天花板 */
   float pitch = kind == 9 ? 0.17 : kind == 10 ? 0.20 : 0.11;
   vec2 q = kind == 9 || kind == 12 ? sp.yx : sp;
   float a = q.x / pitch, id = floor(a), e = a - id, seen = 1.0 - smoothstep(0.03, 0.09, foot);
-  vec2 g = vec2(0.42, 1.9);
-  vec4 t = kind == 10 ? textureGrad(skinTex, vec3((sp + vec2(id * 0.37, id * 0.71)) / g, 3.0), gx / g, gy / g)
-                      : textureGrad(skinTex, vec3((sp.yx + vec2(id * 0.37, id * 0.71)) / g, 3.0), gx.yx / g, gy.yx / g);
+  bool up = kind == 10; float along = up ? sp.y : sp.x;
+  f = ONPLANK(id, e, along, (up ? gx.x : gx.y) / pitch, (up ? gy.x : gy.y) / pitch, up ? gx.y : gx.x, up ? gy.y : gy.x); pn = (up ? f.n : f.n.yx) * 0.9;
   float gap = 1.0 - smoothstep(0.0, 0.035 + foot / pitch * 0.6, min(e, 1.0 - e));
   float under = kind == 9 ? smoothstep(0.80, 1.0, e) : 0.0; /* 上一塊板子壓著的陰影 */
-  diffuseColor.rgb *= mix(1.0, 0.86 + 0.28 * cellHash(vec2(id, 3.0)), seen) * (0.80 + 0.38 * t.g) * (0.95 + 0.12 * blot);
+  diffuseColor.rgb *= mix(1.0, 0.86 + 0.28 * cellHash(vec2(id, 3.0)), seen) * (0.95 + 0.12 * blot); diffuseColor.rgb = photoTint(f, P_PLANK, diffuseColor.rgb, 0.10);
   diffuseColor.rgb *= 1.0 - seen * max(gap * 0.62, under * 0.45);
   float close = 1.0 - smoothstep(0.0025, 0.010, foot); /* 遠看時一個像素就跨過板縫，不能再算高低 */
-  tpV = t.r * 0.0026 - gap * 0.007 * close + (kind == 9 ? (1.0 - e) * 0.018 * close : 0.0);
+  tpV = -gap * 0.007 * close + (kind == 9 ? (1.0 - e) * 0.018 * close : 0.0);
   gloss = 0.74; wall = kind == 12 ? 0.0 : 1.0;
 } else if (kind == 11) { /* 月台警示磚：一顆顆的圓點 */
   vec2 d = fract(sp / 0.0667) - 0.5; float seen = 1.0 - smoothstep(0.012, 0.04, foot);
@@ -207,14 +199,16 @@ if (kind == 0) {
   float grit = textureGrad(skinTex, vec3(sp / 0.42, 0.0), gx / 0.42, gy / 0.42).b, seen = 1.0 - smoothstep(0.02, 0.09, foot);
   vec2 q = sp / vec2(3.1, 1.9), id = floor(q), e = abs(fract(q) - 0.5); float mend = step(0.965, cellHash(id + 5.0)) * step(max(e.x, e.y), 0.40);
   float seam = mend * smoothstep(0.375, 0.392, max(e.x, e.y));
-  diffuseColor.rgb *= (0.90 + 0.15 * blot + 0.07 * spot) * (0.62 + 0.70 * grit) * mix(1.0, 0.84, mend) * (1.0 - 0.35 * max(seam, c.a * seen));
+  f = ONWALL(P_ASPHALT, 0.42); Photo worn = ONWALL(P_ASPHALT, 0.083); pn = f.n * 1.1;
+  diffuseColor.rgb *= mix(vec3(1.0), f.c / PHOTO_AVG[P_ASPHALT], 0.75) * mix(1.0, lumOf(worn.c) / lumOf(PHOTO_AVG[P_ASPHALT]), 0.20) * (0.82 + 0.36 * f.h);
+  diffuseColor.rgb *= (0.92 + 0.13 * blot + 0.07 * spot) * (0.78 + 0.40 * grit) * mix(1.0, 0.84, mend) * (1.0 - 0.35 * max(seam, c.a * seen));
   diffuseColor.rgb *= 1.0 - 0.26 * smoothstep(0.15, 0.75, blot + 0.5 * spot);
   diffuseColor.rgb += 0.055 * smoothstep(0.66, 0.85, grit) * seen;
   tpV = grit * 0.0036 - c.a * 0.004; gloss = 0.86 - 0.14 * mend;
 } else if (kind == 17) { /* 碎石路 */
-  float a = textureGrad(skinTex, vec3(sp / 0.55, 0.0), gx / 0.55, gy / 0.55).b, b = SKIN(sp.yx / 1.9, 0.0, 1.0 / 1.9).b;
-  diffuseColor.rgb *= (0.88 + 0.22 * blot) * (0.45 + 0.75 * a + 0.35 * b);
-  tpV = a * 0.010 + b * 0.006; gloss = 0.94;
+  f = ONWALL(P_SAND, 0.52); Photo big = ONWALL(P_RUBBLE, 0.37); pn = f.n * 1.2 + big.n * 0.5;
+  diffuseColor.rgb = photoTint(f, P_SAND, diffuseColor.rgb, 0.1) * mix(1.0, lumOf(big.c) / lumOf(PHOTO_AVG[P_RUBBLE]), 0.45) * (0.86 + 0.22 * blot) * (0.75 + 0.5 * f.h);
+  gloss = 0.94;
 } else if (kind == 18) { /* 鋪滿碎石塊的地面：每一塊深淺不同，石縫是暗的；遠看合成一片灰 */
   vec2 q = sp / 0.058, id = floor(q), f = fract(q), lean = vec2(0.0); float d1 = 9.0, d2 = 9.0, tone = 0.0;
   for (int j = -1; j <= 1; j++) for (int i = -1; i <= 1; i++) { vec2 g = vec2(float(i), float(j)); float a = cellHash(id + g), b = cellHash(id + g + 17.3); vec2 r = g + 0.05 + 0.9 * vec2(a, b) - f; float d = dot(r, r); if (d < d1) { d2 = d1; d1 = d; tone = fract(a * 7.0 + b); lean = r * (vec2(b, a) * 2.0 - 1.0); } else if (d < d2) d2 = d; }
@@ -226,7 +220,8 @@ if (kind == 0) {
   float h1 = cellHash(id), h2 = cellHash(id + 41.0), edge = min(min(q.x, len - q.x), min(q.y, 0.45 - q.y)), seen = 1.0 - smoothstep(0.16, 0.60, foot), near = 1.0 - smoothstep(0.03, 0.15, foot);
   float joint = (1.0 - smoothstep(0.006, 0.026 + foot * 0.8, edge + 0.010 * spot)) * near; vec4 t = SKIN(sp / 1.9, 0.0, 1.0 / 1.9);
   float big = (BLOB(sp * 0.0127 + 0.41, 0.0127) - 0.64) * 2.6, run = textureGrad(tpTex, vec2(sp.x * 0.17 + 0.2, sp.y * 0.0105), gx * vec2(0.17, 0.0105), gy * vec2(0.17, 0.0105)).g, thin = textureGrad(tpTex, vec2(sp.x * 0.61, sp.y * 0.024), gx * vec2(0.61, 0.024), gy * vec2(0.61, 0.024)).g;
-  vec3 c = diffuseColor.rgb * (0.80 + 0.34 * t.r) * mix(1.0, 0.80 + 0.40 * h1, seen);
+  f = ONWALL(P_ROCK, 0.37); pn = f.n * 0.9 * near;
+  vec3 c = diffuseColor.rgb * (0.80 + 0.34 * t.r) * mix(1.0, 0.80 + 0.40 * h1, seen) * mix(1.0, lumOf(f.c) / lumOf(PHOTO_AVG[P_ROCK]), 0.75);
   c *= mix(vec3(1.0), mix(vec3(0.94, 0.98, 1.03), vec3(1.08, 0.99, 0.87), h2), seen) * mix(vec3(1.0), vec3(0.72, 0.69, 0.67), seen * step(0.95, h2));
   c *= mix(vec3(0.70, 0.71, 0.72), vec3(1.10, 1.06, 0.99), smoothstep(-0.75, 0.70, big + 0.55 * blot)); /* 大片大片的深淺：受潮發黑和曬得發白的地方 */
   c *= 1.0 - 0.42 * smoothstep(0.63, 0.80, run) - 0.24 * smoothstep(0.62, 0.80, thin);
@@ -238,14 +233,15 @@ if (kind == 0) {
   float h1 = cellHash(id), h2 = cellHash(id + 23.0), seen = 1.0 - smoothstep(0.10, 0.36, foot), near = 1.0 - smoothstep(0.03, 0.13, foot), gap = 1.0 - smoothstep(0.0, 0.05 + foot, min(fu, 1.0 - fu)); vec4 t = SKIN(sp / 1.3, 0.0, 1.0 / 1.3);
   float big = (BLOB(sp * 0.021 + 0.17, 0.021) - 0.64) * 2.6, run = textureGrad(tpTex, vec2(sp.x * 0.31, sp.y * 0.017), gx * vec2(0.31, 0.017), gy * vec2(0.31, 0.017)).g;
   vec3 c = diffuseColor.rgb * mix(1.0, 0.62 + 0.72 * h1, seen) * mix(vec3(1.0), mix(vec3(0.90, 1.0, 1.12), vec3(1.14, 1.0, 0.90), h2), seen) * (0.94 + 0.16 * big + 0.12 * blot) * (0.84 + 0.32 * t.r);
-  c *= 1.0 - near * max(0.55 * smoothstep(0.78, 1.0, fy), 0.5 * gap); c *= 1.0 + 0.34 * smoothstep(0.66, 0.82, run) - 0.24 * smoothstep(0.62, 0.50, run);
+  f = photoAt(P_SLATE, vec2(sp.x * 0.128, (75.0 + (26.0 - mod(sp.y / 0.27, 26.0)) * 35.24) / 1024.0), vec2(gx.x * 0.128, -gx.y * 0.1275), vec2(gy.x * 0.128, -gy.y * 0.1275)); pn = f.n * 1.2; c = mix(c, photoTint(f, P_SLATE, diffuseColor.rgb * (0.94 + 0.16 * big + 0.12 * blot), 0.35) * (0.75 + 0.5 * f.h), near); c *= 1.0 + 0.34 * smoothstep(0.66, 0.82, run) - 0.24 * smoothstep(0.62, 0.50, run);
   c = mix(c, vec3(0.13, 0.135, 0.062) * (0.6 + 0.8 * t.b), 0.6 * smoothstep(0.42, 0.95, blot + 0.5 * spot + 0.3 * (t.b - 0.5)));
   diffuseColor.rgb = c; tpV = ((1.0 - fy) * 0.017 + h1 * 0.007 - gap * 0.008) * near + t.r * 0.003; gloss = 0.66 + 0.18 * h2;
 } else if (kind == 15) {
   diffuseColor.rgb *= 0.9 + 0.2 * spot; gloss = 0.7;
 } else { /* 上漆的木作：窗框、門框 */
   vec4 t = textureGrad(skinTex, vec3(sp / vec2(0.42, 1.9), 3.0), gx / vec2(0.42, 1.9), gy / vec2(0.42, 1.9));
-  diffuseColor.rgb *= (0.88 + 0.16 * t.g) * (0.95 + 0.08 * blot);
+  f = ONPLANK(floor(sp.x / 0.3), fract(sp.x / 0.3), sp.y, gx.x / 0.3, gy.x / 0.3, gx.y, gy.y); pn = f.n * 0.35;
+  diffuseColor.rgb *= (0.88 + 0.16 * t.g) * (0.95 + 0.08 * blot) * mix(1.0, lumOf(f.c) / lumOf(PHOTO_AVG[P_PLANK]), 0.25);
   float chip = smoothstep(0.50, 0.60, spot * 0.8 + 0.55 * (t.b - 0.5) + 0.3 * blot); /* 曬久了起皮的漆 */
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.235, 0.190, 0.140) * (0.6 + 0.7 * t.g), chip * 0.7);
   tpV = t.r * 0.0012 - chip * 0.0010; gloss = mix(0.52, 0.88, chip);
@@ -279,7 +275,7 @@ const HOUSE_TONES = toneList('WALL_TONE', [0xdccfb4, 0xd9b98a, 0xcfa58c, 0xbfc5b
   + toneList('BOARD_TONE', [0xb98a3c, 0xd2ccbc, 0x6d7f74, 0x9c342b]) + toneList('PAINT_TONE', [0x2f4f3f, 0x7a2e22, 0x31506e, 0x6b4f3a, 0x55662f, 0x4a3a58, 0x8a5a24, 0x2f5a5e]);
 vcMat.onBeforeCompile = sh => {
   sh.uniforms.tpTex = { value: OBJ_TEX }; sh.uniforms.tpS = { value: 0.5 };
-  sh.uniforms.skinTex = { value: SKIN_TEX }; sh.uniforms.rainWet = wetSteel; sh.uniforms.mirror = MIRROR; sh.uniforms.mirrorSun = MIRROR_SUN;
+  sh.uniforms.skinTex = { value: SKIN_TEX }; PHOTO.bind(sh); sh.uniforms.rainWet = wetSteel; sh.uniforms.mirror = MIRROR; sh.uniforms.mirrorSun = MIRROR_SUN;
   sh.vertexShader = 'attribute vec4 surf;attribute float house;attribute vec2 lot;varying vec4 vTone;varying vec4 vSurf;varying vec3 vTpP;varying vec3 vTpN;\n' + sh.vertexShader.replace('#include <begin_vertex>', `#include <begin_vertex>
     vSurf = surf; vTone = vec4(0.0);
     vec2 lotAt = lot;
@@ -298,10 +294,17 @@ vcMat.onBeforeCompile = sh => {
     float cellHash(vec2 c) { vec3 p = fract(vec3(c.xyx) * 0.1031); p += dot(p, p.yzx + 33.33); return fract((p.x + p.y) * p.z); }
     #define SKIN(uv, layer, k) textureGrad(skinTex, vec3(uv, layer), gx * (k), gy * (k))
     #define BLOB(uv, k) textureGrad(tpTex, uv, gx * (k), gy * (k)).g
+    ${PHOTO.GLSL}
+    /* 照片的上方朝牆的上方；k 是一公尺占幾張 */
+    #define ONWALL(layer, k) photoAt(layer, vec2(sp.x, -sp.y) * (k), vec2(gx.x, -gx.y) * (k), vec2(gy.x, -gy.y) * (k))
+    /* 一塊木板：id 第幾塊、e 板子的哪一邊（0 到 1）、along 沿著木紋的公尺數，後面是它們的變化量。照片裡有九塊 */
+    Photo onPlank(float id, float e, float along, vec2 dx, vec2 dy) { float no = floor(cellHash(vec2(id, 7.0)) * 9.0); return photoAt(P_PLANK, vec2((66.0 + 113.8 * no + 106.0 * clamp(e, 0.0, 1.0)) / 1024.0, along * 0.47 + cellHash(vec2(id, 19.0)) * 5.0), vec2(dx.x * 0.1035, dx.y * 0.47), vec2(dy.x * 0.1035, dy.y * 0.47)); }
+    #define ONPLANK(id, e, along, ax, bx, ay, by) onPlank(id, e, along, vec2(ax, ay), vec2(bx, by))
   ` + sh.fragmentShader.replace('#include <color_fragment>', '#include <color_fragment>\n' + SKIN_HQ)
     .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = gloss;')
     .replace('#include <metalnessmap_fragment>', '#include <metalnessmap_fragment>\nmetalnessFactor = steel;')
-    .replace('#include <normal_fragment_maps>', '#include <normal_fragment_maps>' + bumpCode(1))
+    .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>${bumpCode(1)}
+    normal = photoNormal(normal, -vViewPosition, gx, gy, pn * (1.0 - 0.9 * pool));`)
     .replace('#include <lights_fragment_maps>', `#include <lights_fragment_maps>
     #if defined( USE_ENVMAP ) && defined( RE_IndirectSpecular )
     if (pool > 0.02) { vec4 around = seenAround(inverseTransformDirection(reflect(-geometry.viewDir, normalize(vNormal + still * 0.045 * (vec3(texture2D(tpTex, sp * 0.9).g, 0.64, texture2D(tpTex, sp.yx * 1.1 + 0.3).g) - 0.64))), viewMatrix), mix(1.0, 0.34, still)); radiance = mix(radiance, around.rgb, around.a * min(pool * 1.6, 1.0)); }
@@ -454,8 +457,10 @@ const poolMat = keep(new THREE.MeshBasicMaterial({ map: lampHalo, color: 0xffa55
 function lightPools(spots) {
   if (!spots.length) return;
   const P = [], U = [], n = 6;
-  for (const { x, z, r, y } of spots) for (let i = 0; i < n; i++) for (let j = 0; j < n; j++)
-    for (const [a, b] of [[0, 0], [0, 1], [1, 1], [0, 0], [1, 1], [1, 0]]) { const u = (i + a) / n, v = (j + b) / n, X = x + (u - 0.5) * 2 * r, Z = z + (v - 0.5) * 2 * r; P.push(X, y(X, Z) + 0.03, Z); U.push(u, v); }
+  for (const { x, z, r, y } of spots) {
+    const dots = []; for (let i = 0; i <= n; i++) for (let j = 0; j <= n; j++) { const u = i / n, v = j / n, X = x + (u - 0.5) * 2 * r, Z = z + (v - 0.5) * 2 * r; dots.push([X, y(X, Z) + 0.03, Z, u, v]); }
+    for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) { const a = i * (n + 1) + j, b = a + n + 1; for (const k of [a, a + 1, b + 1, a, b + 1, b]) { const d = dots[k]; P.push(d[0], d[1], d[2]); U.push(d[3], d[4]); } }
+  }
   const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(U, 2));
   world.add(new THREE.Mesh(g, poolMat));
 }

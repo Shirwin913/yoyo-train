@@ -13,7 +13,7 @@ function applyEnv(){const th=(tod-0.25)*Math.PI*2;const el=Math.sin(th);sunDir.s
   skyMat.uniforms.sunCol.value.copy(PAL.white).lerp(PAL.warm,s).multiplyScalar(smooth(-0.08,0.05,el)*(1-rainAmt*0.85));skyMat.uniforms.moonVis.value=smooth(0.0,-0.25,el)*(1-rainAmt);
   // 靠地的雨霧由地形霧層補足，保留高處山脊的明暗。
   scene.fog.near=lerp(160,50,rainAmt);
-  scene.fog.far=lerp(lerp(1000,1650,d),lerp(680,1000,d),rainAmt);
+  scene.fog.far=lerp(lerp(1300,2300,d),lerp(760,1150,d),rainAmt);
   sun.intensity=d*0.82*(1-rainAmt*0.65);sun.color.copy(PAL.white).lerp(PAL.warm,s*0.8);
   hemi.intensity=(0.05+0.12*d)*(1-rainAmt*0.25);hemi.color.copy(PAL.hemiN).lerp(PAL.hemiD,d);
   moonL.intensity=(1-d)*0.28*(1-rainAmt*0.5);
@@ -26,20 +26,20 @@ function applyEnv(){const th=(tod-0.25)*Math.PI*2;const el=Math.sin(th);sunDir.s
 /* golden：清晨與黃昏的低角度陽光有多強（0~1），下雨會減弱。後製的光束、薄霧、暖色都看它 */
 let golden=0;
 /* 寫實畫質的光線：強烈的直射日光加上偏藍的天光，夜裡以月光與燈火為主 */
-const SUN_DAY=C(0xfff0dc),SUN_LOW=C(0xff8a42);const shR=new THREE.Vector3(),shU=new THREE.Vector3();
+const SUN_DAY=C(0xffecd0),SUN_LOW=C(0xff8a42);const shR=new THREE.Vector3(),shU=new THREE.Vector3();
 function applyEnvHQ(d,s,el){
   wetSteel.value=rainAmt;
   forestWind.value.x=elapsed;forestWind.value.y=0.80+rainAmt*0.75+0.16*Math.sin(elapsed*0.21);
   const vis=smooth(-0.03,0.12,el),dry=1-rainAmt*0.93;
-  sun.color.copy(SUN_DAY).lerp(SUN_LOW,s*0.85);sun.intensity=vis*(1.15+1.95*smooth(0.05,0.6,el))*dry;
-  hemi.color.copy(cTop).lerp(cBot,0.55).convertSRGBToLinear();{const g=hemi.color.r*0.3+hemi.color.g*0.6+hemi.color.b*0.1;hemi.color.lerp(cTmp.setRGB(g,g,g),0.34*d*(1-rainAmt));}hemi.groundColor.setRGB(0.10,0.085,0.06);
+  sun.color.copy(SUN_DAY).lerp(SUN_LOW,s*0.85);sun.intensity=vis*(1.15+2.50*smooth(0.05,0.6,el))*dry;
+  hemi.color.copy(cTop).lerp(cBot,0.55).convertSRGBToLinear();{const g=hemi.color.r*0.3+hemi.color.g*0.6+hemi.color.b*0.1;hemi.color.lerp(cTmp.setRGB(g*1.02,g,g*0.98),0.62*d*(1-rainAmt));}hemi.groundColor.setRGB(0.10,0.085,0.06);
   // 林地的漫反射略偏草綠，開闊砂岩地則保留赭色反光。
   baseNR(loco.position.x,loco.position.z);
   const forestLight=clamp(FOR*(1-BIO)*(1-TOWN),0,1),inTown=clamp(TOWN,0,1);
   hemi.groundColor.lerp(woodlandBounce,forestLight*d).lerp(canyonBounce,BIO*d);
   hemi.groundColor.multiplyScalar(1+1.5*vis*dry*smooth(0.05,0.5,el)*(1-0.6*forestLight));
   CAM_FADE.value=view===0?orbitDist*0.62:0;
-  hemi.intensity=(0.20+0.62*d+0.30*s+0.55*rainAmt*d);moonL.intensity=(1-d)*0.42*(1-rainAmt*0.6);
+  hemi.intensity=(0.20+0.50*d+0.30*s+0.67*rainAmt*d);moonL.intensity=(1-d)*0.42*(1-rainAmt*0.6);
   const moonFill=smooth(0.42,0.97,nightF);
   hemi.color.lerp(moonSky,moonFill);
   hemi.groundColor.lerp(moonGround,moonFill);
@@ -53,7 +53,7 @@ function applyEnvHQ(d,s,el){
   const lit=smooth(0.25,0.75,nightF+rainAmt*0.3);windowMat.emissiveIntensity=lit*1.6;lampMat.emissiveIntensity=lit*4;carLampMat.emissiveIntensity=0.4+Math.max(lit,camTun)*2;CABIN.value=Math.max(lit,camTun,locoTun)*0.5;HALL_LIT.value=lit*0.36;AWNING_LIT.value=lit*0.2;FLOOD.value=lit*0.62;awningPool.opacity=lit*0.38;
   const lamps=Math.max(lit,locoTun);
   loco.userData.spill.intensity=lamps*1.9;
-  glassDay.value=(0.04+0.62*d)*(1-rainAmt*0.35);MIRROR.value.set(0.03+1.75*d*(1-rainAmt*0.55),inTown,lit,0);MIRROR_SUN.value.copy(sunDir);poolMat.opacity=lit*0.30;carHead.emissiveIntensity=0.12+lit*3.2;beamMat.opacity=Math.max(lit,rainAmt*0.35)*0.55;for(const m of SIGNS)m.emissiveIntensity=lit*0.42;
+  glassDay.value=(0.04+0.62*d)*(1-rainAmt*0.35);MIRROR.value.set(0.03+1.75*d*(1-rainAmt*0.55),inTown,lit,0);MIRROR_SUN.value.copy(sunDir);poolMat.opacity=lit*0.30;carHead.emissiveIntensity=0.35+lit*3;beamMat.opacity=Math.max(lit,rainAmt*0.35)*0.55;for(const m of SIGNS)m.emissiveIntensity=lit*0.42;
   glowMat.opacity=haloMat.opacity=lit*0.68;glowMat.visible=haloMat.visible=lanternHalo.visible=lit>0.01;lanternMat.emissiveIntensity=0.04+lit*1.05;lanternHalo.opacity=lit*0.3;skyLanternMat.emissiveIntensity=lit*(1-rainAmt)*1.8;
   loco.userData.lantern.intensity=0.45+lamps*4.6;
   loco.userData.lampMat.emissiveIntensity=(train.kind==='steam'?0.35:1.5)+lamps*2.4;
@@ -73,7 +73,7 @@ function snapShadow(p){
   shR.set(0,1,0).cross(sunDir).normalize();shU.copy(sunDir).cross(shR);
   const a=p.dot(shR),b=p.dot(shU);return _v.copy(p).addScaledVector(shR,Math.round(a/texel)*texel-a).addScaledVector(shU,Math.round(b/texel)*texel-b);}
 /* 需要跟著日夜調整環境光的材質 */
-const ENV_MATS=[castleMat,hydroMat,flowMat,foamMat,hallMat,awningMat,hallGlass,bunMat,vcMat,trainPaint,trainMetal,trainMatte,vcMatDS,vcFlat,windowMat,glassMat,grassMat,tuftMat,swardMat,forestMat,needleMat,barkMat,leafMat,whiteMat,paintMat,plateMat,folkMat,carPaint,carDull,carChrome,carGlass,carHead,carTail,desertMat,lanternMat,skyLanternMat];
+const ENV_MATS=[castleMat,hydroMat,flowMat,foamMat,hallMat,awningMat,hallGlass,bunMat,vcMat,trainPaint,trainMetal,trainMatte,vcMatDS,vcFlat,windowMat,glassMat,grassMat,tuftMat,swardMat,forestMat,needleMat,barkMat,leafMat,whiteMat,paintMat,plateMat,folkMat,CROWD.mat,carPaint,carDull,carChrome,carGlass,carHead,carTail,desertMat,lanternMat,skyLanternMat];
 for(const m of ENV_MATS)m.userData.env0=(m.envMapIntensity||0.45)*(m===trainPaint||m===trainMetal||m===trainMatte||m===windowMat||m===glassMat||m===hallGlass?1:1.35);
 for(const m of [enginePaint,engineMetal,coachPaint,coachMetal,glossPaint,tintGlass,cabinMat]){
   m.userData.env0=m.envMapIntensity;ENV_MATS.push(m);

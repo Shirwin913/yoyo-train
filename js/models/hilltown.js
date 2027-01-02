@@ -115,8 +115,8 @@ function buildHillTown(H, placements) {
   }
 
   /* ---- 街上的人 ---- */
-  for (const r of rows) { const ST = { at: (q, o) => { const p = W(q, r.v0 + o); return [p[0], r.y, p[1]]; }, across: () => H.ry, walk: [-r.a + 1.5, r.b - 1.5], lanes: [2.35, 3.15], blocks: [{ q: 0, o: 4.2, r: 0.6 }] }; for (let i = 0, n = Math.round((r.a + r.b) / (r.i ? 24 : 18)); i < n; i++) addWalker(ST, own, lerp(ST.walk[0], ST.walk[1], (i + own()) / n), { home: false }); }
-  { const ST = { at: (q, o) => { const p = W(o, q); return [p[0], floor(o, q), p[1]]; }, across: () => H.ry + Math.PI / 2, walk: [flights[0].vA - 3, C.v0 + 2], lanes: [-0.95, 0.95], blocks: [] }; for (let i = 0; i < 7; i++) addWalker(ST, own, lerp(ST.walk[0], ST.walk[1], (i + own()) / 7), { home: false, alone: i % 2 > 0 }); }
+  for (const r of rows) { const ST = { at: (q, o) => { const p = W(q, r.v0 + o); return [p[0], r.y, p[1]]; }, across: () => H.ry, walk: [-r.a + 1.5, r.b - 1.5], mid: 9, lanes: [2.35, 3.15], blocks: [{ q: 0, o: 4.2, r: 0.6 }] }; for (let i = 0, n = Math.round((r.a + r.b) / (r.i ? 24 : 18)); i < n; i++) addWalker(ST, own, lerp(ST.walk[0], ST.walk[1], (i + own()) / n), { home: false }); }
+  { const ST = { at: (q, o) => { const p = W(o, q); return [p[0], floor(o, q), p[1]]; }, across: () => H.ry + Math.PI / 2, walk: [flights[0].vA - 3, C.v0 + 2], mid: 9, lanes: [-0.95, 0.95], blocks: [] }; for (let i = 0; i < 7; i++) addWalker(ST, own, lerp(ST.walk[0], ST.walk[1], (i + own()) / 7), { home: false, alone: i % 2 > 0 }); }
 
   /* ---- 畫出來 ---- */
   meshOf(body, vcMat); { const cells = new Map(); for (const it of small) { it[0].computeBoundingSphere(); const c = it[0].boundingSphere.center, k = Math.floor(c.x / 46) + ',' + Math.floor(c.z / 46); (cells.get(k) || cells.set(k, []).get(k)).push(it); } for (const l of cells.values()) { const m = meshOf(l, vcMat); TOWN_LOD.push([m.geometry.boundingSphere.center, m, 130 + m.geometry.boundingSphere.radius]); } }

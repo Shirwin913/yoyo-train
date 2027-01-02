@@ -24,7 +24,12 @@ const WEST_PLANS = [[80, 92, 3], [68, 92, 3], [68, 70, 2], [56, 70, 2], [50, 50,
 const WEST_ROWS = { left: ['SALOON', 'STORE', 'BARBER', 'SHERIFF', 'GAZETTE', 'CANTINA', 'GUNS', 'SMITH', 'LIVERY'], right: ['HOTEL', 'BANK', 'CAFE', 'DRUG', 'ASSAY', 'GOODS', 'WIRE', 'TAILOR', 'FEED'], in0: ['BAKERY'], in1: ['LAND'], deep0: ['OPERA', 'SADDLE', 'COURT', 'TOMB'], deep1: ['BOARD', 'CHAIRS', 'TOMB', 'TAILOR'], one: ['SALOON', 'SHERIFF', 'STORE', 'HOTEL', 'BANK', 'BARBER', 'LIVERY', 'SMITH', 'ASSAY'] };
 
 /* 沙漠裡乾燥、沒有被佔用的地方；built 是已經蓋好的房子 */
-const westDry = built => (x, z, m) => { const q = groundCell(x, z); return q >= 0 && GROUND.bio[q] > 0.5 && GROUND.riv[q] < 0.2 && groundY(x, z) > waterY + 4 && !townSpot(x, z) && !onAnyRoad(x, z, m) && !built.some(h => Math.hypot(h[0] - x, h[2] - z) < 8 + m); };
+const westLand = (x, z) => { const q = groundCell(x, z); return q >= 0 && GROUND.bio[q] > 0.5 && GROUND.riv[q] < 0.2; };
+function westDry(built) {
+  const S = 24, lots = new Map(), key = (i, j) => i * 4096 + j; for (const h of built) { const k = key(Math.floor(h[0] / S), Math.floor(h[2] / S)); (lots.get(k) || lots.set(k, []).get(k)).push(h); }
+  const free = (x, z, r) => { for (let i = Math.floor((x - r) / S); i <= Math.floor((x + r) / S); i++) for (let j = Math.floor((z - r) / S); j <= Math.floor((z + r) / S); j++) for (const h of lots.get(key(i, j)) || []) if ((h[0] - x) ** 2 + (h[2] - z) ** 2 < r * r) return false; return true; };
+  return (x, z, m) => westLand(x, z) && groundY(x, z) > waterY + 4 && !townSpot(x, z) && !onAnyRoad(x, z, m) && free(x, z, 8 + m);
+}
 /* 選一塊夠大、整地最少的平地；背後的岩台可以削成峭壁。鎮的座標：X 沿著鐵道，+Z 朝鐵道，正街的店面在 Z = 0 */
 function planWest(built, addHouse) {
   const dry = westDry(built);
@@ -34,7 +39,9 @@ function planWest(built, addHouse) {
       const i = idxOf(s); if (zoneArr[i] !== 4 || TUL[i] > 0 || stations.some(t => Math.abs(((s - t.sc) % L + 1.5 * L) % L - L / 2) < half + (side > 0 ? 64 : 52))) continue; const f = frameAt(s, 0), ry = Math.atan2(-side * f.sx, -side * f.sz), c = Math.cos(ry), k = Math.sin(ry);
       for (const v of size ? [42, 50, 60, 72] : [30, 36, 43, 52]) {
         const x0 = f.x + f.sx * side * v, z0 = f.z + f.sz * side * v, H = []; let ok = true;
-        for (const Z of range(-back, size ? v - 18 : 13, size ? 9 : 5)) for (const X of Xs) { if (!ok) break; const x = x0 + X * c + Z * k, z = z0 - X * k + Z * c, h = groundY(x, z); if (h - f.y > (size ? 48 : 9) || f.y - h > (size ? 24 : 9) || trackDist(x, z) < (Z < 0 && size ? 24 : 13) || !dry(x, z, 3)) ok = false; H.push(h); } if (!ok) continue;
+        /* 先看只要查表的條件，都合格才一點一點量高度 */
+        const spots = range(-back, size ? v - 18 : 13, size ? 9 : 5).flatMap(Z => Xs.map(X => [x0 + X * c + Z * k, z0 - X * k + Z * c, Z < 0 && size ? 24 : 13])); if (!spots.every(([x, z, d]) => westLand(x, z) && trackDist(x, z) >= d)) continue;
+        for (const [x, z] of spots) { const h = groundY(x, z); if (h - f.y > (size ? 48 : 9) || f.y - h > (size ? 24 : 9) || !dry(x, z, 3)) { ok = false; break; } H.push(h); } if (!ok) continue;
         const Y = clamp(H.slice().sort((a, b) => a - b)[H.length >> 1], f.y - 3, f.y + 4), cost = H.reduce((a, h) => a + Math.max(Y - h, (h - Y) * 0.55), 0) / H.length; if (Y - Math.min(...H) > (size ? 20 : 4) || cost > (size ? 16 : 1.8)) continue;
         let hidden = 0; for (const X of [-half * 0.6, 0, half * 0.6]) for (const o of [9, 14, 20]) if (groundY(x0 + X * c + (v - o) * k, z0 - X * k + (v - o) * c) > f.y + 3.2) hidden += 2; const score = cost * 2 + Math.abs(Y - f.y) * 0.4 + hidden + v * 0.16; if (!best || score < best.score) best = { score, s, side, v, x: x0, z: z0, ry, y: Y, c, k };
       }
@@ -45,8 +52,10 @@ function planWest(built, addHouse) {
     /* 住家要在登記場地以前蓋：橫街旁一排，更裡面再一排。左邊最外面留給馬欄 */
     if (size > 1) for (const [Z, rows] of size > 2 ? [[-41, 0], [-69, 1]] : [[-41, 0]]) for (const e of [-1, 1]) for (let X = 29; X < half - 8; X += 17) { if (!rows && e < 0 && X + 17 >= half - 8) { T.corral = [-X, Z]; continue; } const [x, z] = W(e * X, Z); if (addHouse(westHome(x, z), x, z, T.ry + (gh(Math.round(x), Math.round(z), 7) - 0.5) * 0.16, 1)) T.homes.push([e * X, Z]); }
     /* 聯外道路的圓環：正街或橫街的盡頭，最空曠的排前面；鋪路的時候一個個試（roads.js），接得通的才用 */
-    T.gates = (size ? [[half + 17, 7.5], [-half - 17, 7.5], [half + 17, -25.5], [-half - 17, -25.5]] : [[half + 15, 7.5], [-half - 15, 7.5]]).map(([X, Z]) => { const [x, z] = W(X, Z), pts = range(0, 5.8, 0.785).flatMap(a => [8, 17, 26].map(r => [x + Math.cos(a) * r, z + Math.sin(a) * r])); return { X, Z, x, z, far: !dry(x, z, LOOP_R + 2) || trackDist(x, z) < 26 || Math.abs(groundY(x, z) - T.y) > 12 ? 0 : pts.filter(p => dry(p[0], p[1], 2) && trackDist(...p) > 19 && Math.abs(groundY(...p) - T.y) < 12).length }; }).filter(g => g.far > 8).sort((a, b) => b.far - a.far);
-    westLot(...W(0, (13 - back) / 2), T.ry, half + 3, (13 + back) / 2); return;
+    T.gates = (size ? [[half + 17, 7.5], [-half - 17, 7.5], [half + 17, -25.5], [-half - 17, -25.5], [half * 0.5, -back - 20], [-half * 0.5, -back - 20], [half + 20, 32], [-half - 20, 32]] : [[half + 15, 7.5], [-half - 15, 7.5], [half * 0.5, -32], [-half * 0.5, -32]]).map(([X, Z]) => { const [x, z] = W(X, Z), pts = range(0, 5.8, 0.785).flatMap(a => [8, 17, 26].map(r => [x + Math.cos(a) * r, z + Math.sin(a) * r])); return { X, Z, x, z, far: !dry(x, z, LOOP_R + 2) || trackDist(x, z) < 26 || Math.abs(groundY(x, z) - T.y) > 12 ? 0 : pts.filter(p => dry(p[0], p[1], 2) && trackDist(...p) > 19 && Math.abs(groundY(...p) - T.y) < 12).length }; }).filter(g => g.far > 8).sort((a, b) => b.far - a.far);
+    westLot(...W(0, (13 - back) / 2), T.ry, half + 3, (13 + back) / 2);
+    /* 小鎮旁邊要有平交道，從鐵道的另一側才到得了 */
+    for (let d = 45; d < 430; d += 12) for (const e of [-1, 1]) { const s = T.s + e * (half + d), F = frameAt(s, 0); if (openTrack(s, 24) && !nearCrossing(s, 130) && !stations.some(t => railGap(s, t.sc) < 130) && [-44, -32, -20, 20, 32, 44].every(o => { const h = baseH(F.x + F.sx * o, F.z + F.sz * o); return Math.abs(h - F.y) < 5 && h > waterY + 1.6; })) { buildCrossing(s); return; } } return;
   }
 }
 
@@ -67,7 +76,7 @@ function buildWestTown({ own, pick, cowboy, dyed, add, trail, bag, dry, seated, 
       /* 門廊上的東西與人 */
       const e = pick([-1, 1]), end = k.w / 2 - 0.55, on = (X, Z, a, more) => { const s = B.spot(X, 0, Z); cowboy(s[0], fy, s[2], R + a, more); };
       if (k.door !== 'barn') {
-        if (n === 'SHERIFF' || own() < 0.6) { wst.bench(A, e * (end - 0.5), 0, 0.62, 0); if (own() < 0.6) { const s = B.spot(e * (end - 0.8), 0, 0.62); seated(E.small, s[0], fy, s[2], R); } } for (let i = 0, m = 1 + Math.floor(own() * 3); i < m; i++) wst.barrel(A, -e * (end - i * 0.68), 0, 0.62 + (i === 1 ? 0.12 : 0));
+        if (n === 'SHERIFF' || own() < 0.6) { wst.bench(A, e * (end - 0.5), 0, 0.62, 0); if (own() < 0.6) { const s = B.spot(e * (end - 0.8), 0, 0.62); seated(s[0], fy, s[2], R); } } for (let i = 0, m = 1 + Math.floor(own() * 3); i < m; i++) wst.barrel(A, -e * (end - i * 0.68), 0, 0.62 + (i === 1 ? 0.12 : 0));
         if (n === 'STORE' || n === 'GOODS') { wst.crate(A, -e * (end - 0.1), 0, 1.5, 0.2); wst.crate(A, -e * (end - 0.1), 0.58, 1.5, -0.1, 0.8); wst.crate(A, -e * (end - 0.95), 0, 1.45, 0.4, 0.9); } if (own() < 0.55) on(e * (0.9 + own()), 1.9, own() * 1.6 - 0.8); if (n === 'SALOON') { on(-e * 1.6, 1.5, 0.9); on(-e * 2.35, 1.6, -1.3, { pose: 1 }); }
         if (n === 'BARBER') { A(as(SK.paint, Cy(0.1, 0.1, 1.2, 12)), 0xe9e4d8, 1.35, 1.55, 0.34); for (let i = 0; i < 5; i++) A(as(SK.paint, Cy(0.105, 0.105, 0.09, 12)), i % 2 ? 0x31506e : 0xa8322a, 1.35, 1.1 + i * 0.22, 0.34, 0.35); }
       } else if (n === 'SMITH') { A(as(SK.iron, RB(0.6, 0.18, 0.2, 0.04)), 0x3a3735, 1.4, 0.72, 1.8); A(as(SK.iron, RB(0.26, 0.2, 0.16, 0.03)), 0x3a3735, 1.4, 0.54, 1.8); A(as(SK.wood, Cy(0.26, 0.3, 0.46, 12)), 0x7a5a3c, 1.4, 0.23, 1.8); on(1.4, 1.1, 0); wst.barrel(A, -3, 0, 0.7); const s = B.spot(2.9, 0.62, 0.75); add('wheel', ...s, R + 1.4, 0.62); }
@@ -80,7 +89,7 @@ function buildWestTown({ own, pick, cowboy, dyed, add, trail, bag, dry, seated, 
     }
     { const [x, z] = at(q0 / 2, -4.5); WEST.roofs.push({ x, z, ry: R, hw: q0 / 2, hd: 7.5, h: 9.5 }); }
     /* 在走道和街上走動的人 */
-    const ST = { at: (q, o) => { const p = at(q, o); let y = landY(...p); if (o < 2.6) for (const [a, b, h] of porch) if (q > a - 0.2 && q < b + 0.2) y = h; return [p[0], y, p[1]]; }, across: () => R, walk: [1.5, q0 - gap - 1.5], lanes: dz ? [1.75, 3.5, 6.6] : [1.75, 3.5, 7.4, 8.6], blocks }; for (let i = 0, n = Math.round(q0 / 12); i < n; i++) dyed(addWalker(ST, own, lerp(ST.walk[0], ST.walk[1], (i + own()) / n), { kind: own() < 0.7 ? 8 : 9, alone: true }).f);
+    const ST = { at: (q, o) => { const p = at(q, o); let y = landY(...p); if (o < 2.6) for (const [a, b, h] of porch) if (q > a - 0.2 && q < b + 0.2) y = h; return [p[0], y, p[1]]; }, across: () => R, walk: [1.5, q0 - gap - 1.5], mid: 99, lanes: dz ? [1.75, 3.5, 6.6] : [1.75, 3.5, 7.4, 8.6], blocks }; for (let i = 0, n = Math.round(q0 / 12); i < n; i++) dyed(addWalker(ST, own, lerp(ST.walk[0], ST.walk[1], (i + own()) / n), { kind: own() < 0.7 ? 8 : 9, alone: true }).f);
     draw(E);
   }
 

@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
 <title>悠悠小火車 · 解壓火車模擬器</title>
 <meta name="claude:search" content="A relaxing 3D train simulator in the browser with a randomly generated world. Pick a steam train, a modern express or a freight train and ride through a European-style city, a hillside town, Nordic fjords and snowy peaks, and a Wild West canyon desert, viewed from third person, the cab, a carriage window or cinematic cameras. Features day and night, rain, stations, bridges and tunnels.">
-<link rel="stylesheet" href="css/style.css?v=42">
+<link rel="stylesheet" href="css/style.css?v=43">
 </head>
 <body>
 <div id="app"></div>
@@ -72,7 +72,7 @@
       <button role="radio" data-train="express"><svg viewBox="0 0 120 44" aria-hidden="true"><path d="M2 36V12h66c20 0 36 12 48 21 2 2 1 3-2 3H2zM68 12c10 3 18 7 24 12H76c-4 0-6-2-6-5zM2 27h104M10 16h14v7H10zM30 16h14v7H30zM50 16h12v7H50z"/><circle cx="20" cy="38" r="3"/><circle cx="32" cy="38" r="3"/><circle cx="78" cy="38" r="3"/><circle cx="90" cy="38" r="3"/></svg><b>流線特急</b><small>現代電聯車</small></button>
       <button role="radio" data-train="freight"><svg viewBox="0 0 120 44" aria-hidden="true"><path d="M2 32V10h38v22M9 10v22M16 10v22M23 10v22M30 10v22M0 32h44M48 32V14h40v18M88 32V9h16v9l8 2v12H46M92 13h8v6h-8zM54 18v10M60 18v10M66 18v10M72 18v10M78 18v10"/><circle cx="10" cy="36" r="4"/><circle cx="32" cy="36" r="4"/><circle cx="56" cy="36" r="4"/><circle cx="66" cy="36" r="4"/><circle cx="94" cy="36" r="4"/><circle cx="104" cy="36" r="4"/></svg><b>貨運列車</b><small>柴電機車</small></button>
     </div>
-    <button id="go">開始旅程</button> <button id="tourOpen">賞景預覽</button>
+    <button id="go" disabled>正在鋪設鐵軌…</button> <button id="tourOpen" disabled>賞景預覽</button>
     <div id="qual" role="alert"></div>
     <div class="keys">
       <span><b>W/S</b> 或 <b>↑↓</b> 加減速</span><span><b>空白鍵</b> 煞車</span><span><b>C</b> 切換視角</span>
@@ -85,85 +85,100 @@
 
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
 <!-- 載入順序有相依性：後面的檔案會用到前面檔案的東西 -->
-<script src="js/core/utils.js?v=42"></script>
-<script src="js/core/renderer.js?v=42"></script>
-<script src="js/core/materials.js?v=42"></script>
-<script src="js/core/realism.js?v=42"></script>
-<script src="js/core/sitelight.js?v=42"></script>
-<script src="js/core/surfaces.js?v=42"></script>
-<script src="js/core/masonry.js?v=42"></script>
-<script src="js/core/shapes.js?v=42"></script>
-<script src="js/models/station-hq.js?v=42"></script>
-<script src="js/models/station-wings.js?v=42"></script>
-<script src="js/models/station-modern.js?v=42"></script>
-<script src="js/models/station-platform.js?v=42"></script>
-<script src="js/models/town-hq.js?v=42"></script>
-<script src="js/core/postprocess.js?v=42"></script>
-<script src="js/scenery/sky.js?v=42"></script>
-<script src="js/scenery/water.js?v=42"></script>
-<script src="js/scenery/cascade.js?v=42"></script>
-<script src="js/world/state.js?v=42"></script>
-<script src="js/world/terrain.js?v=42"></script>
-<script src="js/world/builders.js?v=42"></script>
-<script src="js/scenery/railside.js?v=42"></script>
-<script src="js/scenery/grass.js?v=42"></script>
-<script src="js/scenery/lawn.js?v=42"></script>
-<script src="js/models/understory.js?v=42"></script>
-<script src="js/models/body.js?v=42"></script>
-<script src="js/models/people.js?v=42"></script>
-<script src="js/scenery/woodland.js?v=42"></script>
-<script src="js/world/generate.js?v=42"></script>
-<script src="js/world/tunnels.js?v=42"></script>
-<script src="js/world/hillside.js?v=42"></script>
-<script src="js/world/pads.js?v=42"></script>
-<script src="js/world/crags.js?v=42"></script>
-<script src="js/world/falls.js?v=42"></script>
-<script src="js/world/roads.js?v=42"></script>
-<script src="js/world/passes.js?v=42"></script>
-<script src="js/world/hamlets.js?v=42"></script>
-<script src="js/models/plants.js?v=42"></script>
-<script src="js/models/desert.js?v=42"></script>
-<script src="js/scenery/forest.js?v=42"></script>
-<script src="js/models/fittings.js?v=42"></script>
-<script src="js/models/shops.js?v=42"></script>
-<script src="js/models/hillhouses.js?v=42"></script>
-<script src="js/models/westhouses.js?v=42"></script>
-<script src="js/models/houses.js?v=42"></script>
-<script src="js/models/street.js?v=42"></script>
-<script src="js/models/vehicles.js?v=42"></script>
-<script src="js/models/stations.js?v=42"></script>
-<script src="js/models/castle-parts.js?v=42"></script>
-<script src="js/models/castle.js?v=42"></script>
-<script src="js/models/hydro-parts.js?v=42"></script>
-<script src="js/models/hydro.js?v=42"></script>
-<script src="js/models/power-line.js?v=42"></script>
-<script src="js/models/crossing.js?v=42"></script>
-<script src="js/models/track-fence.js?v=42"></script>
-<script src="js/models/district.js?v=42"></script>
-<script src="js/models/station-square.js?v=42"></script>
-<script src="js/models/town.js?v=42"></script>
-<script src="js/models/yards.js?v=42"></script>
-<script src="js/models/western.js?v=42"></script>
-<script src="js/models/westtown.js?v=42"></script>
-<script src="js/models/west-relics.js?v=42"></script>
-<script src="js/models/hill-relics.js?v=42"></script>
-<script src="js/models/hilltown.js?v=42"></script>
-<script src="js/game/townlife.js?v=42"></script>
-<script src="js/train/train-hq.js?v=42"></script>
-<script src="js/train/train.js?v=42"></script>
-<script src="js/train/couplings.js?v=42"></script>
-<script src="js/train/modern.js?v=42"></script>
-<script src="js/train/express.js?v=42"></script>
-<script src="js/train/freight.js?v=42"></script>
-<script src="js/train/consist.js?v=42"></script>
-<script src="js/scenery/weather.js?v=42"></script>
-<script src="js/game/audio.js?v=42"></script>
-<script src="js/game/minimap.js?v=42"></script>
-<script src="js/game/state.js?v=42"></script>
-<script src="js/game/controls.js?v=42"></script>
-<script src="js/scenery/environment.js?v=42"></script>
-<script src="js/game/preview.js?v=42"></script>
-<script src="js/game/tunnel-camera.js?v=42"></script>
-<script src="js/main.js?v=42"></script>
+<script src="js/core/utils.js?v=43"></script>
+<script src="js/core/quick.js?v=43"></script>
+<script src="js/core/renderer.js?v=43"></script>
+<script src="js/core/shaders.js?v=43"></script>
+<script src="js/core/photos.js?v=43"></script>
+<script src="js/assets/photos-ground.js?v=43"></script>
+<script src="js/assets/photos-town.js?v=43"></script>
+<script src="js/assets/photos-wood.js?v=43"></script>
+<script src="js/assets/photos-leaves.js?v=43"></script>
+<script src="js/core/materials.js?v=43"></script>
+<script src="js/core/realism.js?v=43"></script>
+<script src="js/core/sitelight.js?v=43"></script>
+<script src="js/core/surfaces.js?v=43"></script>
+<script src="js/core/masonry.js?v=43"></script>
+<script src="js/core/shapes.js?v=43"></script>
+<script src="js/models/station-hq.js?v=43"></script>
+<script src="js/models/station-wings.js?v=43"></script>
+<script src="js/models/station-modern.js?v=43"></script>
+<script src="js/models/station-platform.js?v=43"></script>
+<script src="js/models/town-hq.js?v=43"></script>
+<script src="js/core/postprocess.js?v=43"></script>
+<script src="js/scenery/sky.js?v=43"></script>
+<script src="js/scenery/water.js?v=43"></script>
+<script src="js/scenery/cascade.js?v=43"></script>
+<script src="js/world/state.js?v=43"></script>
+<script src="js/world/terrain.js?v=43"></script>
+<script src="js/world/builders.js?v=43"></script>
+<script src="js/scenery/railside.js?v=43"></script>
+<script src="js/scenery/grass.js?v=43"></script>
+<script src="js/scenery/lawn.js?v=43"></script>
+<script src="js/models/understory.js?v=43"></script>
+<script src="js/models/body.js?v=43"></script>
+<script src="js/models/crowd.js?v=43"></script>
+<script src="js/assets/folk-f007.js?v=43"></script>
+<script src="js/assets/folk-m007.js?v=43"></script>
+<script src="js/assets/folk-m004.js?v=43"></script>
+<script src="js/assets/folk-m005.js?v=43"></script>
+<script src="js/assets/folk-m151.js?v=43"></script>
+<script src="js/models/people.js?v=43"></script>
+<script src="js/scenery/woodland.js?v=43"></script>
+<script src="js/world/generate.js?v=43"></script>
+<script src="js/world/tunnels.js?v=43"></script>
+<script src="js/world/hillside.js?v=43"></script>
+<script src="js/world/pads.js?v=43"></script>
+<script src="js/world/crags.js?v=43"></script>
+<script src="js/world/falls.js?v=43"></script>
+<script src="js/world/roads.js?v=43"></script>
+<script src="js/world/passes.js?v=43"></script>
+<script src="js/world/hamlets.js?v=43"></script>
+<script src="js/models/plants.js?v=43"></script>
+<script src="js/models/desert.js?v=43"></script>
+<script src="js/scenery/forest.js?v=43"></script>
+<script src="js/models/fittings.js?v=43"></script>
+<script src="js/models/shops.js?v=43"></script>
+<script src="js/models/hillhouses.js?v=43"></script>
+<script src="js/models/westhouses.js?v=43"></script>
+<script src="js/models/houses.js?v=43"></script>
+<script src="js/models/street.js?v=43"></script>
+<script src="js/models/car-parts.js?v=43"></script>
+<script src="js/models/vehicles.js?v=43"></script>
+<script src="js/models/stations.js?v=43"></script>
+<script src="js/models/castle-parts.js?v=43"></script>
+<script src="js/models/castle.js?v=43"></script>
+<script src="js/models/hydro-parts.js?v=43"></script>
+<script src="js/models/dam.js?v=43"></script>
+<script src="js/models/hydro.js?v=43"></script>
+<script src="js/models/power-line.js?v=43"></script>
+<script src="js/models/crossing.js?v=43"></script>
+<script src="js/models/track-fence.js?v=43"></script>
+<script src="js/models/district.js?v=43"></script>
+<script src="js/models/station-square.js?v=43"></script>
+<script src="js/models/town.js?v=43"></script>
+<script src="js/models/yards.js?v=43"></script>
+<script src="js/models/western.js?v=43"></script>
+<script src="js/models/westtown.js?v=43"></script>
+<script src="js/models/west-relics.js?v=43"></script>
+<script src="js/models/hill-relics.js?v=43"></script>
+<script src="js/models/hilltown.js?v=43"></script>
+<script src="js/game/townlife.js?v=43"></script>
+<script src="js/train/train-hq.js?v=43"></script>
+<script src="js/train/train.js?v=43"></script>
+<script src="js/train/couplings.js?v=43"></script>
+<script src="js/train/modern.js?v=43"></script>
+<script src="js/train/express.js?v=43"></script>
+<script src="js/train/freight.js?v=43"></script>
+<script src="js/train/consist.js?v=43"></script>
+<script src="js/scenery/weather.js?v=43"></script>
+<script src="js/game/audio.js?v=43"></script>
+<script src="js/game/minimap.js?v=43"></script>
+<script src="js/game/state.js?v=43"></script>
+<script src="js/game/controls.js?v=43"></script>
+<script src="js/scenery/environment.js?v=43"></script>
+<script src="js/game/preview.js?v=43"></script>
+<script src="js/game/tunnel-camera.js?v=43"></script>
+<script src="js/main.js?v=43"></script>
 </body>
 </html>

@@ -58,4 +58,5 @@ cv.addEventListener('pointerup',e=>{if(e.button===2&&drag&&drag.moved<=3)panBack
 addEventListener('contextmenu',e=>e.preventDefault());
 cv.addEventListener('wheel',e=>{e.preventDefault();photoStill=false;if(view===0)orbitDist=clamp(orbitDist*(1+e.deltaY*0.001),9,160);else if(view!==3){camera.fov=clamp(camera.fov+e.deltaY*0.03,25,85);camera.updateProjectionMatrix();}},{passive:false});
 cv.addEventListener('dblclick',()=>{if(previewing)$('tour').hidden=!$('tour').hidden;else if($('ui').classList.contains('hidden'))toggleHide();});
+SHADERS.later(()=>{$('go').textContent='開始旅程';$('go').disabled=$('tourOpen').disabled=false;}); /* 第一格畫面好了才能按 */
 $('go').onclick=()=>{initAudio();if(ac&&ac.state==='suspended')ac.resume();started=true;$('start').inert=true;rainbowT=0;$('start').classList.add('gone');setView(0);toast('🚉 '+stations[0].name+'站 · 列車即將出發',3);};

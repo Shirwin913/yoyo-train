@@ -6,7 +6,7 @@
 const TREE_SHOTS=[['spruce',0],['spruce',1.9],['pine',0],['pine',1.6],['broad',0.6],['autumn',2.4],['birch',0.9],['bush',0]];
 const SHOTS_OF={};TREE_SHOTS.forEach(([k],i)=>(SHOTS_OF[k]=SHOTS_OF[k]||[]).push(i));
 
-const treeShots=(()=>{
+function shootTrees(){
   const W=256,H=512,COLS=4,SS=2,rt=new THREE.WebGLRenderTarget(W*COLS*SS,H*2*SS,{minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,generateMipmaps:false});
   const white=new THREE.DataTexture(new Uint8Array([255,255,255,255]),1,1,THREE.RGBAFormat);white.needsUpdate=true;
   const mode={value:0},span={value:1};
@@ -45,7 +45,9 @@ const treeShots=(()=>{
   normal.generateMipmaps=true;normal.minFilter=THREE.LinearMipmapLinearFilter;normal.magFilter=THREE.LinearFilter;normal.needsUpdate=true;
   renderer.setRenderTarget(old);renderer.setClearColor(oldColor,oldAlpha);rt.dispose();for(const k in mats)mats[k].dispose();
   return {color,normal,size};
-})();
+}
+const treeShots={color:crispTexture({width:1,height:1,data:new Uint8Array(4)},0.36),normal:null,size:null};
+function growTrees(){const old=treeShots.normal;paintLeaves();const t=shootTrees();fillTexture(treeShots.color,t.color);treeShots.normal=t.normal;treeShots.size=t.size;if(old)old.dispose();}
 
 /* 遠樹的弧形樹冠。中心向鏡頭隆起，樹梢和樹根仍留在主幹上。 */
 const forestMat=(()=>{
@@ -145,10 +147,12 @@ function growForest(P,inField,clear){
       return true;
     });
   }
-  for(let i=-1550;i<1550;i+=spacing)for(let j=-1550;j<1550;j+=spacing){
-    const x=i+rnd()*spacing,z=j+rnd()*spacing,q=groundCell(x,z);
-    const h=groundY(x,z),steep=1-g.n[q*3+1];
-    if(h<waterY+1.6||h>163||steep>0.26||g.bio[q]>0.5||g.town[q]>0.15||g.riv[q]>0.55)continue;
+  const reach=g.size/2-170;
+  for(let i=-reach;i<reach;i+=spacing)for(let j=-reach;j<reach;j+=spacing){
+    const x=i+rnd()*spacing,z=j+rnd()*spacing;if(x*x+z*z>2100*2100)continue; /* 山脈背後看不到 */
+    const q=groundCell(x,z),steep=1-g.n[q*3+1];
+    if(steep>0.26||g.bio[q]>0.5||g.town[q]>0.15||g.riv[q]>0.55)continue;
+    const h=groundY(x,z);if(h<waterY+1.6||h>163)continue;
     const dist=trackDist(x,z);
     if(dist<46)continue;
     const north=-g.n[q*3+2],flow=g.flow[q];

@@ -1,4 +1,4 @@
-/* 瀑布：從崖頂流到河面或湖面。先找出地圖上所有合適的懸崖，水力發電站（models/hydro.js）優先挑一座，其他的照原樣流下來。
+/* 瀑布：從崖頂流到河面或湖面。發電站的溢洪道（models/dam.js）也當成一座瀑布來畫。
    水的材質在 scenery/cascade.js */
 'use strict';
 
@@ -15,10 +15,10 @@ function findFalls() {
   }
   return out;
 }
-/* 挑出要畫的瀑布：發電站用的那一座，加上彼此離得夠遠的四座。half 是頂端和底部的半寬 */
+/* 挑出要畫的瀑布：水庫的溢洪道，加上彼此離得夠遠的四座。half 是頂端和底部的半寬 */
 function buildFalls() {
-  falls = []; const all = findFalls(), used = planHydro(all), list = used ? [used] : []; for (const p of all) if (list.length < 5 && !list.some(o => Math.hypot(o[0][0] - p[0][0], o[0][2] - p[0][2]) < 160)) list.push(p);
-  for (const p of list) { const a = p[0], b = p[p.length - 1], big = p === used, run = Math.hypot(b[0] - a[0], b[2] - a[2]), k = 0.75 + (a[1] - b[1]) / 70, half = big ? [HYDRO.spill, 12.5] : [2.3 * k, 5.0 * k]; falls.push({ x: b[0], z: b[2], path: p, big, half }); westLot((a[0] + b[0]) / 2, (a[2] + b[2]) / 2, Math.atan2(b[0] - a[0], b[2] - a[2]), big ? 13 : 6, run / 2, true); } /* 水流過的地方不長樹 */
+  falls = []; const used = planHydro(), list = used ? [used] : []; for (const p of findFalls()) if (list.length < 5 && !list.some(o => Math.hypot(o[0][0] - p[0][0], o[0][2] - p[0][2]) < 160)) list.push(p);
+  for (const p of list) { const a = p[0], b = p[p.length - 1], big = p === used, run = Math.hypot(b[0] - a[0], b[2] - a[2]), k = 0.75 + (a[1] - b[1]) / 70, half = big ? [DAM.spill - 0.2, DAM.spill] : [2.3 * k, 5.0 * k]; falls.push({ x: b[0], z: b[2], path: p, big, half }); westLot((a[0] + b[0]) / 2, (a[2] + b[2]) / 2, Math.atan2(b[0] - a[0], b[2] - a[2]), big ? DAM.spill + 3 : 6, run / 2, true); } /* 水流過的地方不長樹 */
 }
 /* 山崖鋪好以後才放水 */
 function pourFalls() { for (const f of falls) buildFall(f); }
@@ -27,7 +27,7 @@ function pourFalls() { for (const f of falls) buildFall(f); }
 function buildFall(f) {
   const { path, big, half } = f, own = mulberry32(Math.round(path[0][0] * 7 + path[0][2])), dam = big ? HYDRO.view : null, line = new Path(path.map(p => [p[0], p[2]])), step = 0.7, n = Math.ceil(line.len / step), NC = big ? 27 : 15, N = makeNoise(own), mid = NC >> 1;
   const heading = range(0, n, 1).map(i => { const a = line.dot(Math.max(0, i * step - 4)), b = line.dot(Math.min(line.len, i * step + 4)), l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [(b[0] - a[0]) / l, (b[1] - a[1]) / l]; });
-  const wide = (i, u) => { const t = i / n, w = lerp(half[0], half[1], t ** 0.8); return u * w * (1 + (N(t * 7 + (u > 0 ? 5 : 0), 0.5, 2) - 0.5) * 0.55 * smooth(0, 0.15, t)); };
+  const wide = (i, u) => { const t = i / n, w = lerp(half[0], half[1], t ** 0.8); return u * w * (1 + (N(t * 7 + (u > 0 ? 5 : 0), 0.5, 2) - 0.5) * (big ? 0 : 0.55) * smooth(0, 0.15, t)); };
   const spot = (i, c, k) => { const u = (c / (NC - 1) * 2 - 1) * (k || 1), p = line.dot(Math.min(line.len, i * step)), w = wide(i, u), [dx, dz] = heading[i]; return [p[0] - dz * w, p[1] + dx * w, u]; };
   const G = [], H = []; /* 岩面和水面的高度 */
   for (let i = 0; i <= n; i++) { G.push([]); H.push([]); for (let c = 0; c < NC; c++) { const [x, z] = spot(i, c), [dx, dz] = heading[i]; let g = waterY - 0.6; for (const a of [-0.5, 0, 0.45]) for (const b of [-0.4, 0, 0.4]) { const X = x + dx * a - dz * b, Z = z + dz * a + dx * b; g = Math.max(g, groundY(X, Z), dam ? dam.face(X, Z) : -1e3); } G[i][c] = g; } }
@@ -56,11 +56,14 @@ function buildFall(f) {
   })));
   const mist = [], add = (x, y, z, k, up, s) => mist.push([x, y, z, dx * (2 + own() * 9) * k + (own() - 0.5) * 9 * k, up * (0.5 + own()), dz * (2 + own() * 9) * k + (own() - 0.5) * 9 * k, s * (0.6 + 0.8 * own())]);
   for (let k = 0; k < (big ? 46 : 20); k++) { const p = at((own() * 2 - 1) * w1, own() * 5); add(p[0], waterY + 0.5, p[1], big ? 1.2 : 0.7, big ? 13 : 7, big ? 9 : 5.5); }
-  for (let k = 0; k < (big ? 34 : 14); k++) { const i = Math.floor(n * (0.15 + 0.8 * own())), c = Math.round(mid + (own() - 0.5) * NC * 0.55), p = spot(i, c); add(p[0] + dx * 1.2, H[i][c], p[1] + dz * 1.2, 0.2, -4, big ? 3.2 : 1.9); }
+  for (let k = 0; k < (big ? 34 : 14); k++) { const i = Math.floor(n * (big ? 0.72 + 0.26 * own() : 0.15 + 0.8 * own())), c = Math.round(mid + (own() - 0.5) * NC * 0.55), p = spot(i, c); add(p[0] + dx * 1.2, H[i][c], p[1] + dz * 1.2, 0.2, -4, big ? 3.2 : 1.9); }
   sprayCloud(mist, own);
 
+  if (big) { /* 壩腳翻滾的白水順著河道往下游散開 */
+    foamPatch(range(0, 24, 1).map(j => range(-6, 6, 1).map(i => { const t = j / 24, o = i / 6, w = w1 * (1 + 0.5 * t), p = at(o * w, 2 + 88 * t), k = lerp(9, 1.6, t); return [...p, dx * k - dz * o * k * 0.25, dz * k + dx * o * k * 0.25, (1.15 - 1.05 * t ** 0.7) * (1 - 0.8 * o * o), 0.5 * (1 - t) ** 4 * (1 - o * o)]; }))); return;
+  }
   /* 水潭邊被沖刷的大石頭 */
-  const rock = []; for (let k = 0; k < (big ? 26 : 13); k++) { const a = own() * 6.28, r = w1 * (0.7 + own() * 0.9), X = e[0] + Math.cos(a) * r, Z = e[2] + Math.sin(a) * r, w = 1.0 + own() * 2.2; if (trackDist(X, Z) < 12 || onWest(X, Z, 1) || groundY(X, Z) > waterY + 3) continue; dummy.position.set(X, Math.max(groundY(X, Z), waterY - 0.5) - w * 0.1, Z); dummy.rotation.set(own() * 0.6 - 0.3, own() * 6.28, own() * 0.6 - 0.3); dummy.scale.set(w, w * 0.75, w * 0.9); dummy.updateMatrix(); rock.push([dummy.matrix.clone(), new THREE.Color(0x4f4d49).multiplyScalar(0.6 + own() * 0.3)]); }
+  const rock = []; for (let k = 0; k < 13; k++) { const a = own() * 6.28, r = w1 * (0.7 + own() * 0.9), X = e[0] + Math.cos(a) * r, Z = e[2] + Math.sin(a) * r, w = 1.0 + own() * 2.2; if (trackDist(X, Z) < 12 || onWest(X, Z, 1) || groundY(X, Z) > waterY + 3) continue; dummy.position.set(X, Math.max(groundY(X, Z), waterY - 0.5) - w * 0.1, Z); dummy.rotation.set(own() * 0.6 - 0.3, own() * 6.28, own() * 0.6 - 0.3); dummy.scale.set(w, w * 0.75, w * 0.9); dummy.updateMatrix(); rock.push([dummy.matrix.clone(), new THREE.Color(0x4f4d49).multiplyScalar(0.6 + own() * 0.3)]); }
   dummy.rotation.set(0, 0, 0); flushIM(rock, cragGeometry, cliffMat, true, null, 0);
 }
 /* 水面上的一片白沫。rows 是一排排的格點 [x, z, 漂的方向 x, z, 濃度, 隆起多高] */

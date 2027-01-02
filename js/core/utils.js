@@ -11,8 +11,8 @@ function makeNoise(rand){
   for(let i=255;i>0;i--){const j=Math.floor(rand()*(i+1));const t=a[i];a[i]=a[j];a[j]=t;}
   const p=new Uint8Array(512);for(let i=0;i<512;i++)p[i]=a[i&255];
   const v=new Float32Array(256);for(let i=0;i<256;i++)v[i]=rand();
-  const h=(x,y)=>v[p[p[x&255]+(y&255)]];
-  const vn=(x,y)=>{const xi=Math.floor(x),yi=Math.floor(y),xf=x-xi,yf=y-yi;const u=xf*xf*(3-2*xf),w=yf*yf*(3-2*yf);
-    const A=h(xi,yi),B=h(xi+1,yi),C=h(xi,yi+1),D=h(xi+1,yi+1);return A+(B-A)*u+(C-A)*w+(A-B-C+D)*u*w;};
-  return (x,y,oct)=>{let s=0,amp=1,f=1,n=0;for(let o=0;o<oct;o++){s+=amp*vn(x*f+o*17.3,y*f-o*9.1);n+=amp;amp*=0.5;f*=2.03;}return s/n;};
+  return (x,y,oct)=>{let s=0,amp=1,f=1,n=0;for(let o=0;o<oct;o++){
+    const X=x*f+o*17.3,Y=y*f-o*9.1,xi=Math.floor(X),yi=Math.floor(Y),xf=X-xi,yf=Y-yi,u=xf*xf*(3-2*xf),w=yf*yf*(3-2*yf);
+    const l=p[xi&255],r=p[(xi+1)&255],j=yi&255,k=(yi+1)&255,A=v[p[l+j]],B=v[p[r+j]],C=v[p[l+k]],D=v[p[r+k]];
+    s+=amp*(A+(B-A)*u+(C-A)*w+(A-B-C+D)*u*w);n+=amp;amp*=0.5;f*=2.03;}return s/n;};
 }

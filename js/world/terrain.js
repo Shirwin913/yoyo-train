@@ -2,7 +2,7 @@
 'use strict';
 
 /* 地形網格建好後的查詢表。樹與草直接貼著網格，不會浮起來或陷下去 */
-const GROUND={size:3400,seg:560,y:null,n:null,cut:null,mesh:null,taken:null};
+const GROUND={size:5100,seg:768,y:null,n:null,cut:null,mesh:null,taken:null};
 function groundCell(x,z){
   const G=GROUND,i=Math.round((x/G.size+0.5)*G.seg),j=Math.round((z/G.size+0.5)*G.seg);
   return i<0||j<0||i>G.seg||j>G.seg?-1:j*(G.seg+1)+i;
@@ -19,8 +19,8 @@ function coarseY(x,z){
   const i=Math.floor(X),j=Math.floor(Z),u=X-i,v=Z-j,q=j*w+i,at=k=>G.y[k*3+1],a=at(q),b=at(q+w),c=at(q+w+1),d=at(q+1);
   return u+v<=1?a+(d-a)*u+(b-a)*v:c+(b-c)*(1-u)+(d-c)*(1-v);
 }
-/* 到鐵道的距離，20 公尺一格，涵蓋整張地圖 */
-let trackGrid=null;const TG_N=172,TG_C=20;
+/* 到鐵道的距離，24 公尺一格，涵蓋整張地圖 */
+let trackGrid=null;const TG_N=216,TG_C=24;
 function mapTrackDistance(){
   trackGrid=new Float32Array(TG_N*TG_N);
   for(let j=0,q=0;j<TG_N;j++)for(let i=0;i<TG_N;i++,q++){
@@ -39,8 +39,10 @@ function trackDist(x,z){
 function carveCatchments(pos,bio,town,river){
   const w=GROUND.seg+1,count=pos.count,step=GROUND.size/GROUND.seg;
   const height=i=>pos.array[i*3+1],area=new Float32Array(count).fill(1);
-  const order=Uint32Array.from({length:count},(_,i)=>i);
-  order.sort((a,b)=>height(b)-height(a));
+  /* 由高到低的順序。高度和編號併成一個數字再排，比逐一比較快得多 */
+  const ids=[],level=new Float32Array(1),bits=new Uint32Array(level.buffer);
+  for(let i=0;i<count;i++){const x=pos.array[i*3],z=pos.array[i*3+2];if(x*x+z*z>2100*2100)continue;level[0]=height(i)+0;const b=bits[0];ids.push((b>>>31?b:0x7fffffff-b)*1048576+i);} /* 山脈背後看不到，不必沖刷 */
+  const order=Float64Array.from(ids).sort();for(let i=0;i<order.length;i++)order[i]%=1048576;
   const offsets=[1,-1,w,-w,w+1,w-1,-w+1,-w-1],weights=new Float64Array(8);
   for(const i of order){
     if(i<w||i>=count-w||i%w===0||i%w===w-1||height(i)<=waterY)continue;
@@ -55,8 +57,8 @@ function carveCatchments(pos,bio,town,river){
   // 小溝合流成較寬的谷。用原始高度算完兩側的岩肩再一起更新網格。
   const flow=area.map(a=>clamp(Math.log(a)/5.3,0,1));
   const delta=new Float32Array(count),fracture=makeNoise(mulberry32(seed^0x71ac));
-  for(let i=2*w;i<count-2*w;i++){
-    if(i%w<2||i%w>=w-2)continue;
+  for(const i of order){
+    if(i<2*w||i>=count-2*w||i%w<2||i%w>=w-2)continue;
     const h=height(i);
     const mask=smooth(78,167,h)*smooth(115,225,trackDist(pos.getX(i),pos.getZ(i)))
       *(1-bio[i])*(1-town[i])*(1-river[i]);
@@ -152,6 +154,7 @@ const alpineLight=(()=>{
 /* 每個像素依坡度與高度決定是草、土石、岩壁還是積雪。岩石的起伏由法線表現，遠看也不會變平。
    landA：峽谷、山區、集水量、路基的比重 */
 const LAND_GLSL=`
+vec3 px=dFdx(vTpP),py=dFdy(vTpP),soilN=vec3(0.);
 float nook=length(vTpN);nook=nook>1.3?nook*0.25:1.; /* 山崖的岩縫有多深，見 crags.js */
 vec3 tn=normalize(vTpN);vec3 bw=triWeights(tn);
 float away=length(vViewPosition),steep=1.-tn.y;
@@ -163,17 +166,22 @@ float canyon=landA.x,redRock=smoothstep(0.075,0.23,diffuseColor.r-diffuseColor.g
 /* 岩壁：百米、二十米、五米三種尺度的裂面疊在一起 */
 float edge=(mid-0.6)*0.20+(macro-0.6)*0.16;
 float rock=smoothstep(0.155,0.265,steep+edge*0.9)*(1.-0.8*landA.w*(1.-wall));
-vec3 rockN=tn;float cavity=0.5,chip=0.5,ledge=0.5;
+vec3 rockN=tn,grainy=vec3(1.);float cavity=0.5,chip=0.5,ledge=0.5;
 if(rock>0.003||vTpP.y>60.){
   vec3 g=vec3(0.);
   vec3 g2=vec3(0.),g3=vec3(0.);
   // 遠處仍讀得到成片的斷面，細碎鑿痕則隨距離淡出。
   vec3 block=vTpP;
   block.y+=dot(vTpP.xz,vec2(0.36,-0.21));
-  float a=reliefAt(block*vec3(0.0068,0.0041,0.0068),bw,g),b=reliefAt(vTpP*0.026+0.31,bw,g2);chip=reliefAt(vTpP*0.17+0.62,bw,g3);
+  float a=reliefAt(block*vec3(0.0068,0.0041,0.0068),bw,g),b=reliefAt(vTpP*0.026+0.31,bw,g2);
   g.xz+=vec2(0.36,-0.21)*g.y;
-  g=g*1.12+g2*0.68+g3*0.55*exp(-away/220.);
-  float close=exp(-away/70.);if(close>0.06){vec3 g4=vec3(0.);float grit=reliefAt(vTpP*0.71+0.17,bw,g4);g+=g4*0.62*close;chip=mix(chip,chip*0.55+grit*0.45,close);}
+  g=g*1.12+g2*0.60;
+  /* 岩石照片用兩種大小疊著：近看是石頭表面，遠看是整片岩壁的裂面 */
+  float near=smoothstep(150.,60.,away);vec4 p1=vec4(1.,1.,1.,0.5);
+  vec4 p2=rockPhoto(vTpP,px,py,bw,0.041,0.75,g3);
+  if(near>0.01)p1=mix(p1,rockPhoto(vTpP+7.,px,py,bw,0.21,1.1*near,g3),near);
+  if(near<0.99)p1=mix(rockPhoto(vTpP+31.,px,py,bw,0.0063,0.8*(1.-near),g3),p1,near);
+  grainy=p1.rgb*mix(vec3(1.),p2.rgb,0.85);chip=mix(p2.a,p1.a,0.5);g-=g3*0.62;
   g-=dot(g,tn)*tn;rockN=normalize(tn-g);
   cavity=a*0.51+b*0.31+chip*0.18;
 }
@@ -182,11 +190,21 @@ float meadow=wide*0.6+macro*0.4,v=0.35+0.65*(fine*0.6+mid*0.4);
 vec3 land=diffuseColor.rgb;
 land*=mix(vec3(1.),mix(vec3(0.60,0.76,0.60),vec3(1.06,0.98,0.68),smoothstep(0.42,0.76,meadow+(mid-0.6)*0.35)),1.-canyon);
 land=mix(land,land*vec3(1.22,1.03,0.72),smoothstep(0.60,0.78,mid)*0.45);
-land*=(0.20+1.28*v)*mix(0.72,1.10,macro);
+land*=1.10*mix(0.72,1.10,macro);
+/* 草皮和乾土的照片：兩種草地一片片交錯，峽谷是帶碎石的沙地 */
+float snug=smoothstep(170.,110.,away);
+if(snug>0.){
+  vec2 q=vTpP.xz;float dry=canyon>0.5?0.:smoothstep(0.47,0.63,meadow+(mid-0.6)*0.55);Photo f;
+  if(canyon>0.5)f=photoFree(P_SAND,q*0.42,px.xz*0.42,py.xz*0.42,macro);
+  else{if(dry<0.99)f=photoFree(P_TURF,q*0.37,px.xz*0.37,py.xz*0.37,macro);if(dry>0.01){Photo e=photoFree(P_GRASS,q*0.41,px.xz*0.41,py.xz*0.41,wide);if(dry>0.99)f=e;else f=photoMix(f,e,smoothstep(0.35,0.65,dry+0.3*(e.h-f.h)));}}
+  vec3 seen=photoTint(f,canyon>0.5?P_SAND:dry>0.5?P_GRASS:P_TURF,land,canyon>0.5?0.15:0.30);
+  land=mix(land,seen*(0.72+0.56*f.h),snug);soilN=vec3(f.n.x,0.,-f.n.y)*0.85*snug;v=mix(v,0.35+0.8*f.h,snug);
+}
 /* 草與岩壁之間的碎石坡 */
 float scree=smoothstep(0.105,0.185,steep+edge)*(1.-canyon)*(1.-landA.w);
 vec3 gravel=mix(vec3(0.155,0.125,0.082),vec3(0.185,0.168,0.142),chip)*(0.45+0.95*v);
-land=mix(land,gravel,scree*0.72);
+if(scree>0.02&&snug>0.){Photo f=photoFree(P_RUBBLE,vTpP.xz*0.27,px.xz*0.27,py.xz*0.27,macro);float much=snug*smoothstep(0.25,0.75,scree+0.5*(f.h-0.5));gravel=mix(gravel,photoTint(f,P_RUBBLE,gravel,0.35)*(0.7+0.7*f.h),snug);soilN=mix(soilN,vec3(f.n.x,0.,-f.n.y)*1.1,much);scree=mix(scree,much,snug);}
+land=mix(land,gravel,scree*0.85);
 /* 岩石：灰褐的花崗岩，或峽谷裡一層層的砂岩 */
 float elev=vTpP.y+vTpP.x*0.026-vTpP.z*0.013+(macro-0.6)*3.5+(mid-0.6)*0.8;
 float strata=texture2D(tpTex,vec2(0.37,elev*0.005)).g,seam=smoothstep(0.62,0.91,texture2D(tpTex,vec2(0.4,elev*0.026)).r);
@@ -204,7 +222,7 @@ granite=mix(granite,vec3(0.066,0.070,0.074),smoothstep(0.55,0.80,streak)*0.50);
 granite=mix(granite,vec3(0.088,0.098,0.050),smoothstep(0.55,0.95,rockN.y)*(1.-smoothstep(80.,150.,vTpP.y))*0.45);
 vec3 sand=diffuseColor.rgb*vec3(0.95,0.82,0.70)*clamp(0.98+(strata-0.64)*1.7-seam*0.41,0.36,1.4)*(1.+1.1*(ledge-0.58));
 vec3 stone=mix(granite,sand,max(canyon,redRock*step(0.05,canyon)));
-stone*=clamp(0.30+1.35*cavity+0.30*(chip-0.5)+0.22*(streak-0.6),0.22,1.5)*nook*mix(0.8,nook,0.5);
+stone*=grainy*clamp(0.52+0.95*cavity+0.34*(chip-0.5)+0.22*(streak-0.6),0.30,1.45)*nook*mix(0.8,nook,0.5);
 float slope=max(rock,canyon*smoothstep(0.05,0.16,steep));
 land=mix(land,stone,slope);
 /* 沖蝕溝上段露出潮暗岩石，坡腳堆積淺色碎石。雪舌沿匯流方向向下延伸。 */
@@ -223,17 +241,17 @@ vec3 ice=mix(vec3(0.49,0.61,0.75),vec3(0.88,0.91,0.94),clamp(0.74-hollow+0.3*(ma
 land=mix(land,ice*(0.86+0.2*fine),snow);
 float lum=dot(land,vec3(0.3,0.6,0.1));
 diffuseColor.rgb=mix(vec3(lum),land,0.84);
-vec3 landN=normalize(mix(tn,rockN,max(slope,scree*0.35)*(1.-0.72*snow)));
+vec3 landN=normalize(mix(normalize(tn+soilN*(1.-snow)),rockN,slope*(1.-0.72*snow)));
 slope=max(slope,snow);
-float tpV=mix((fine*0.6+mid*0.4)*0.3,0.3,slope);
+float tpV=0.3;
 `;
 function terrainMaterial(){
   const m=TM({vertexColors:true,roughness:0.95});
   m.onBeforeCompile=sh=>{
-    sh.uniforms.tpTex={value:TERR_TEX};sh.uniforms.stoneMap={value:STONE_TEX};sh.uniforms.reliefMap={value:RELIEF_TEX};sh.uniforms.lawnMap={value:LAWN.map};sh.uniforms.lawnFrom=LAWN.from;
+    sh.uniforms.tpTex={value:TERR_TEX};sh.uniforms.stoneMap={value:STONE_TEX};sh.uniforms.reliefMap={value:RELIEF_TEX};sh.uniforms.lawnMap={value:LAWN.map};sh.uniforms.lawnFrom=LAWN.from;PHOTO.bind(sh);
     sh.vertexShader='attribute vec4 aLand;varying vec4 landA;varying vec3 vTpP,vTpN;\n'+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
       vTpP=(modelMatrix*vec4(transformed,1.)).xyz;vTpN=objectNormal;landA=aLand;`);
-    sh.fragmentShader='varying vec4 landA;varying vec3 vTpP,vTpN;uniform sampler2D tpTex,stoneMap,lawnMap;uniform vec2 lawnFrom;\n'+RELIEF_GLSL+sh.fragmentShader
+    sh.fragmentShader='varying vec4 landA;varying vec3 vTpP,vTpN;uniform sampler2D tpTex,stoneMap,lawnMap;uniform vec2 lawnFrom;\n'+RELIEF_GLSL+PHOTO.GLSL+sh.fragmentShader
       .replace('#include <color_fragment>','#include <color_fragment>\n'+LAND_GLSL+LAWN_GLSL)
       .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\nnormal=normalize((viewMatrix*vec4(landN,0.)).xyz);'+bumpCode(BUMP[0]));
     alpineLight.apply(sh,'vTpP');SITE_LIGHT.apply(sh,'vTpP','landN');

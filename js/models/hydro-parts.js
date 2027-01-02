@@ -1,7 +1,7 @@
-/* 水力發電站的零件：圓拱大窗、石造的樓房、銅皮屋頂、變壓器、碍子、水輪、閘門絞盤。組合在 hydro.js */
+/* 水力發電站的零件：圓拱大窗、石造的樓房、銅皮屋頂、變壓器、碍子、水輪。組合在 hydro.js 和 dam.js */
 'use strict';
 
-const HYDRO_TONE = { stone: 0x87827a, base: 0x66625b, dress: 0xaca595, slate: 0x43474a, copper: 0x565f59, iron: 0x2b3436, frame: 0x2f3b38, pipe: 0x6f7a78, conc: 0x8f8a80, dark: 0x0c0c0b, tank: 0x5d6b68, clay: 0x5d3524, bronze: 0x8a6a3a, wet: 0x57554e };
+const HYDRO_TONE = { stone: 0x87827a, base: 0x66625b, dress: 0xaca595, slate: 0x43474a, copper: 0x565f59, iron: 0x2b3436, frame: 0x2f3b38, pipe: 0x6f7a78, conc: 0x8f8a80, dark: 0x0c0c0b, tank: 0x5d6b68, clay: 0x5d3524, bronze: 0x8a6a3a, wet: 0x57554e, dam: 0x928d83, gate: 0x45564f };
 const hydroMat = floodSkin();
 
 /* ---------- 石工 ---------- */
@@ -67,5 +67,3 @@ function peltonWheel(K, X, Z) {
   S(latheZ([[0, -0.16], [0.3, -0.16], [0.36, -0.1], [1.2, -0.07], [1.2, 0.07], [0.36, 0.1], [0.3, 0.16], [0, 0.16]], 36), T.bronze, 0, 2.55, 0); S(CyZ(0.13, 0.13, 1.3, 14), 0x5c6262, 0, 2.55, 0);
   for (let i = 0; i < 20; i++) { const a = i / 20 * Math.PI * 2; for (const z of [-0.14, 0.14]) S(new THREE.SphereGeometry(0.17, 10, 7).scale(0.72, 1.15, 0.95), T.bronze, Math.sin(a) * 1.34, 2.55 + Math.cos(a) * 1.34, z, 0, 0, -a); }
 }
-/* 手輪升降的閘門絞盤：門形的鐵架、螺桿和紅色的手輪 */
-function sluice(K, X, Y, Z, w) { const T = HYDRO_TONE, S = (g, c, x, y, z) => K.S(as(SK.iron, g), c, X + x, Y + y, Z + z); for (const s of [-1, 1]) S(Bx(0.2, 2.6, 0.26), T.iron, s * w / 2, 1.3, 0); S(Bx(w + 0.5, 0.28, 0.36), T.iron, 0, 2.6, 0); S(Cy(0.06, 0.06, 2.6, 8), 0x7f8583, 0, 1.9, 0); S(RB(0.7, 0.6, 0.6, 0.05), T.tank, 0, 2.95, 0); K.S(as(SK.iron, new THREE.TorusGeometry(0.46, 0.045, 8, 24)), 0x8a3527, X, Y + 3.0, Z + 0.42); }

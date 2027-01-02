@@ -107,10 +107,16 @@ const SITE_LIGHT = (() => {
   const _old = new THREE.Color();
   function guarded(f) { const rt = renderer.getRenderTarget(), a = renderer.getClearAlpha(), auto = renderer.autoClear; renderer.getClearColor(_old); renderer.setClearColor(0x000000, 0); f(); renderer.setRenderTarget(rt); renderer.setClearColor(_old, a); renderer.autoClear = auto; }
   const show = (s, more) => { for (const o of slots) { o.near.visible = o === s; o.more.visible = o === s && more; } if (ground) ground.visible = more; };
-  /* 產生地圖的最後算天光：從 40 個方向各拍一張深度圖，累加每一格看得到的天空 */
-  function bake() {
-    if (!slots.length) return; mountains(); trees(); guarded(() => {
-      const draw = (mat, rt) => { quad.material = mat; renderer.setRenderTarget(rt); renderer.render(lone, flat); }, dir = new THREE.Vector3();
+  const draw = (mat, rt) => { quad.material = mat; renderer.setRenderTarget(rt); renderer.render(lone, flat); };
+  let stale = false; /* 天光還沒算 */
+  /* 產生地圖的最後把山和樹也放進來，天光等到要畫第一格的時候才算 */
+  function bake() { if (slots.length) { mountains(); trees(); stale = true; } }
+  /* 讓 shaders.js 先知道這裡會用到哪些著色器 */
+  function rehearse() { if (slots.length) guarded(() => { show(slots[0], true); renderer.setRenderTarget(sunRT); renderer.render(set, cam); draw(gather, skyRT[0]); draw(spread, skyRT[1]); }); }
+  /* 算天光：從 40 個方向各拍一張深度圖，累加每一格看得到的天空 */
+  function skylight() {
+    guarded(() => {
+      const dir = new THREE.Vector3();
       for (const s of slots) {
         show(s, false); const y = s.i * GX * ROWS; for (const t of skyRT) { t.viewport.set(0, y, GX * COLS, GX * ROWS); t.scissor.copy(t.viewport); } place.at.value = U.siteAt.value[s.i]; place.box.value = U.siteBox.value[s.i]; place.from.value.set(0, y); renderer.setRenderTarget(skyRT[0]); renderer.clear();
         for (let k = 0; k < DIRS; k++) { const h = (k + 0.5) / DIRS, a = k * 2.39996; dir.set(Math.cos(a) * Math.sqrt(1 - h * h), h, Math.sin(a) * Math.sqrt(1 - h * h)); aim(s, dir, gather.uniforms.view.value); renderer.autoClear = true; renderer.setRenderTarget(lookRT); renderer.render(set, cam); renderer.autoClear = false; gather.uniforms.map.value = lookRT.depthTexture; gather.uniforms.dir.value.copy(dir); draw(gather, skyRT[0]); }
@@ -121,9 +127,9 @@ const SITE_LIGHT = (() => {
   /* 每一格畫面呼叫：太陽移動得夠多才重畫影子，一次最多畫一處。離得遠的可以久一點再畫 */
   const sunNow = new THREE.Vector3();
   function update() {
-    if (!slots.length) return; sunNow.copy(sunDir); if (sunNow.y < 0) sunNow.negate(); let worst = null, most = 1;
+    if (!slots.length) return; if (stale) { stale = false; skylight(); } sunNow.copy(sunDir); if (sunNow.y < 0) sunNow.negate(); let worst = null, most = 1;
     for (const s of slots) { const d = s.mid.distanceTo(camera.position), limit = d < 450 ? 0.0035 : d < 900 ? 0.01 : 0.03, off = s.sun.lengthSq() ? s.sun.distanceTo(sunNow) / limit : 1e6; if (off > most) { most = off; worst = s; } }
     if (!worst) return; const s = worst; s.sun.copy(sunNow); guarded(() => { show(s, true); aim(s, sunNow, U.siteSun.value[s.i]); sunRT.viewport.set(s.i * TILE, 0, TILE, TILE); sunRT.scissor.copy(sunRT.viewport); renderer.autoClear = true; renderer.setRenderTarget(sunRT); renderer.render(set, cam); });
   }
-  return { reset, add, bake, update, apply, SHADE, U };
+  return { reset, add, bake, rehearse, update, apply, SHADE, U };
 })();

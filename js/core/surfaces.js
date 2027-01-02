@@ -50,7 +50,7 @@ function stoneMaterial(scale){
   mat.onBeforeCompile=sh=>{
     sh.uniforms.rockMap={value:STONE_TEX};sh.uniforms.reliefMap={value:RELIEF_TEX};
     sh.uniforms.stoneScale={value:scale};
-    sh.uniforms.dampness=wetSteel;
+    sh.uniforms.dampness=wetSteel;PHOTO.bind(sh);
     const vary='varying vec3 stoneP,stoneN; varying float stoneY;\n';
     sh.vertexShader=vary+sh.vertexShader.replace('#include <begin_vertex>',`#include <begin_vertex>
       stoneY=position.y;
@@ -60,21 +60,22 @@ function stoneMaterial(scale){
     sh.fragmentShader=vary+`
       uniform sampler2D rockMap;
       uniform float stoneScale,dampness;
-      ${RELIEF_GLSL}
+      ${RELIEF_GLSL}${PHOTO.GLSL}
       float grainAt(vec3 p,vec3 w){return texture2D(rockMap,p.zy).g*w.x+texture2D(rockMap,p.xz).g*w.y+texture2D(rockMap,p.xy).g*w.z;}
     `+sh.fragmentShader.replace('#include <color_fragment>',`#include <color_fragment>
       vec3 sn=normalize(stoneN);
       vec3 weights=triWeights(sn),sp=stoneP*stoneScale,g1=vec3(0.),g2=vec3(0.);
       float big=reliefAt(sp,weights,g1),small=reliefAt(sp*4.7+0.4,weights,g2);
       vec2 cuts=vec2(big,grainAt(sp,weights)),chip=vec2(small,grainAt(sp*4.7,weights));
-      g1=g1*0.8+g2*0.5;g1-=dot(g1,sn)*sn;vec3 stoneNormal=normalize(sn-g1);
+      vec3 g3=vec3(0.),px=dFdx(stoneP),py=dFdy(stoneP);vec4 photo=rockPhoto(stoneP,px,py,weights,0.31,1.,g3);if(length(vViewPosition)>70.)photo=mix(photo,rockPhoto(stoneP,px,py,weights,0.041,0.8,g3),0.6);
+      g1=g1*0.8+g2*0.25-g3*0.62;g1-=dot(g1,sn)*sn;vec3 stoneNormal=normalize(sn-g1);
       float redRock=smoothstep(0.05,0.19,diffuseColor.r-diffuseColor.g);
       float layer=texture2D(rockMap,vec2((stoneP.x+stoneP.z)*0.017,
         (stoneP.y+stoneP.x*0.026-stoneP.z*0.013+cuts.g*0.63)*0.049)).b;
       float moss=(1.-redRock)*smoothstep(0.47,0.67,cuts.g*0.8+chip.g*0.2+sn.y*0.13);
       float grain=(cuts.g-0.5)*1.7+(chip.g-0.5)*1.2;
       float crevice=smoothstep(0.10,0.62,cuts.r)*(0.35+0.65*smoothstep(0.10,0.55,chip.r));
-      diffuseColor.rgb*=vec3(1.0,0.98,0.96)+vec3(0.19,0.06,-0.17)*grain;
+      diffuseColor.rgb*=photo.rgb*(0.75+0.5*photo.a)*(vec3(1.0,0.98,0.96)+vec3(0.12,0.04,-0.10)*grain);
       diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.086,0.105,0.042)*(0.65+chip.g),moss*0.83);
       diffuseColor.rgb*=max(0.21,0.55+0.48*crevice+grain*0.41+(layer-0.52)*(0.45+redRock*1.46));
       diffuseColor.rgb*=(0.55+0.45*smoothstep(-0.18,0.56,stoneY))*(1.-dampness*0.30);

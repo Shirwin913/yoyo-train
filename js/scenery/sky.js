@@ -7,24 +7,22 @@ const weatherVolume=(()=>{
   let weight=0;
   for(let n=4,amp=1;n<=64;n*=2,amp*=0.55){
     const grid=Float32Array.from({length:n**3},rng);
-    const axis=[],mask=n-1;
-    for(let i=0;i<size;i++){
-      const p=i*n/size,k=Math.floor(p),t=p-k;
-      axis.push([k,(k+1)&mask,t*t*(3-2*t)]);
-    }
+    /* 每一格落在哪兩個格點之間、比重多少，三個方向都一樣 */
+    const lo=new Uint8Array(size),hi=new Uint8Array(size),mix=new Float64Array(size);
+    for(let i=0;i<size;i++){const p=i*n/size,k=Math.floor(p),t=p-k;lo[i]=k;hi[i]=(k+1)&(n-1);mix[i]=t*t*(3-2*t);}
     let at=0;
-    for(const [z,Z,fz] of axis)for(const [y,Y,fy] of axis){
-      const a=n*(y+n*z),b=n*(Y+n*z),c=n*(y+n*Z),d=n*(Y+n*Z);
+    for(let k=0;k<size;k++)for(let j=0;j<size;j++){
+      const fz=mix[k],fy=mix[j],a=n*(lo[j]+n*lo[k]),b=n*(hi[j]+n*lo[k]),c=n*(lo[j]+n*hi[k]),d=n*(hi[j]+n*hi[k]);
       for(let i=0;i<size;i++){
-        const [x,X,fx]=axis[i];
-        const lo=lerp(lerp(grid[a+x],grid[a+X],fx),lerp(grid[b+x],grid[b+X],fx),fy);
-        const hi=lerp(lerp(grid[c+x],grid[c+X],fx),lerp(grid[d+x],grid[d+X],fx),fy);
-        field[at++]+=amp*lerp(lo,hi,fz);
+        const x=lo[i],X=hi[i],fx=mix[i];
+        const near=lerp(lerp(grid[a+x],grid[a+X],fx),lerp(grid[b+x],grid[b+X],fx),fy);
+        const far=lerp(lerp(grid[c+x],grid[c+X],fx),lerp(grid[d+x],grid[d+X],fx),fy);
+        field[at++]+=amp*lerp(near,far,fz);
       }
     }
     weight+=amp;
   }
-  const voxels=Uint8Array.from(field,x=>clamp((x/weight-0.5)*420+128,0,255));
+  const voxels=new Uint8Array(count);for(let i=0;i<count;i++)voxels[i]=clamp((field[i]/weight-0.5)*420+128,0,255);
   const texture=new THREE.DataTexture3D(voxels,size,size,size);
   texture.format=THREE.RedFormat;texture.unpackAlignment=1;
   texture.wrapS=texture.wrapT=texture.wrapR=THREE.RepeatWrapping;

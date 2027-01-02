@@ -4,23 +4,21 @@
 /* 由頂點與法線陣列做成幾何體 */
 function rawGeo(pos, nor) {
   const g = new THREE.BufferGeometry();
-  g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
-  if (nor) g.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3)); else g.computeVertexNormals();
+  const own = a => new THREE.BufferAttribute(a instanceof Float32Array ? a : new Float32Array(a), 3);
+  g.setAttribute('position', own(pos));
+  if (nor) g.setAttribute('normal', own(nor)); else g.computeVertexNormals();
   return g;
 }
 
-/* 倒角方塊：每個面保持平整，邊緣用法線過渡，看起來像圓角 */
-function RB(w, h, d, b) {
-  if (!FINE) return Bx(w, h, d);
-  const H = [w / 2, h / 2, d / 2];
-  b = Math.min(b === undefined ? 0.03 : b, 0.45 * Math.min(w, h, d));
-  const pos = [], nor = [];
-  const V = (ax, s) => ({ p: [0, 1, 2].map(i => s[i] * (i === ax ? H[i] : H[i] - b)), n: [0, 1, 2].map(i => i === ax ? s[i] : 0) });
+/* 倒角方塊的 132 個頂點永遠是同樣的排法，先排好一次。axis 是每個頂點朝哪個軸，side 是它在三個軸的正或負那一側 */
+const RB_PLAN = (() => {
+  const axis = [], side = [], H = 1, b = 0.1;
+  const V = (ax, s) => ({ ax, s, p: [0, 1, 2].map(i => s[i] * (i === ax ? H : H - b)), n: [0, 1, 2].map(i => i === ax ? s[i] : 0) });
   const tri = (a, c, e) => {
     const u = [0, 1, 2].map(i => c.p[i] - a.p[i]), v = [0, 1, 2].map(i => e.p[i] - a.p[i]);
     const x = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]];
     const out = x.reduce((t, q, i) => t + q * (a.n[i] + c.n[i] + e.n[i]), 0) >= 0;
-    for (const q of out ? [a, c, e] : [a, e, c]) { pos.push(...q.p); nor.push(...q.n); }
+    for (const q of out ? [a, c, e] : [a, e, c]) { axis.push(q.ax); side.push(...q.s); }
   };
   const quad = (a, c, e, f) => { tri(a, c, e); tri(a, e, f); };
   const S = [-1, 1], at = o => [0, 1, 2].map(i => o[i]);
@@ -33,14 +31,24 @@ function RB(w, h, d, b) {
     }
   }
   for (const x of S) for (const y of S) for (const z of S) tri(V(0, [x, y, z]), V(1, [x, y, z]), V(2, [x, y, z]));
+  return { axis: Uint8Array.from(axis), side: Int8Array.from(side) };
+})();
+/* 倒角方塊：每個面保持平整，邊緣用法線過渡，看起來像圓角 */
+function RB(w, h, d, b) {
+  if (!FINE) return Bx(w, h, d);
+  const H = [w / 2, h / 2, d / 2], { axis, side } = RB_PLAN, pos = new Float32Array(side.length), nor = new Float32Array(side.length);
+  b = Math.min(b === undefined ? 0.03 : b, 0.45 * Math.min(w, h, d)); const I = [H[0] - b, H[1] - b, H[2] - b];
+  for (let v = 0, q = 0; v < axis.length; v++) { const ax = axis[v]; pos[q] = side[q] * I[0]; pos[q + 1] = side[q + 1] * I[1]; pos[q + 2] = side[q + 2] * I[2]; pos[q + ax] = side[q + ax] * H[ax]; nor[q + ax] = side[q + ax]; q += 3; }
   return rawGeo(pos, nor);
 }
 
 /* 旋轉成形。pts 是 [半徑, 高度]，由下往上走是外表面；轉折大的地方自動保留銳邊 */
 function lathe(pts, seg) {
   seg = seg || 32;
-  const pos = [], nor = [], N = [];
+  const N = [], S = [], C = []; let n = 0;
+  for (let k = 0; k <= seg; k++) { const t = k / seg * Math.PI * 2; S.push(Math.sin(t)); C.push(Math.cos(t)); }
   for (let j = 0; j < pts.length - 1; j++) {
+    n += seg * ((pts[j][0] > 0 ? 3 : 0) + (pts[j + 1][0] > 0 ? 3 : 0));
     const dr = pts[j + 1][0] - pts[j][0], dy = pts[j + 1][1] - pts[j][1], l = Math.hypot(dr, dy) || 1;
     N.push([dy / l, -dr / l]);
   }
@@ -48,14 +56,14 @@ function lathe(pts, seg) {
     if (!b || a[0] * b[0] + a[1] * b[1] < 0.72) return a;
     const x = a[0] + b[0], y = a[1] + b[1], l = Math.hypot(x, y); return [x / l, y / l];
   };
+  const pos = new Float32Array(n * 3), nor = new Float32Array(n * 3); let w = 0;
+  const put = (p, n, e, s, c) => { pos[w] = S[e] * p[0]; pos[w + 1] = p[1]; pos[w + 2] = C[e] * p[0]; nor[w] = s * n[0]; nor[w + 1] = n[1]; nor[w + 2] = c * n[0]; w += 3; };
   for (let j = 0; j < N.length; j++) {
-    const n0 = blend(N[j], N[j - 1]), n1 = blend(N[j], N[j + 1]);
+    const a = pts[j], b = pts[j + 1], n0 = blend(N[j], N[j - 1]), n1 = blend(N[j], N[j + 1]);
     for (let k = 0; k < seg; k++) {
-      const t0 = k / seg * Math.PI * 2, t1 = (k + 1) / seg * Math.PI * 2, tm = (t0 + t1) / 2;
-      const put = (p, n, t) => { const tn = seg <= 6 ? tm : t; pos.push(Math.sin(t) * p[0], p[1], Math.cos(t) * p[0]); nor.push(Math.sin(tn) * n[0], n[1], Math.cos(tn) * n[0]); };
-      const a = pts[j], b = pts[j + 1];
-      if (a[0] > 0) { put(a, n0, t0); put(a, n0, t1); put(b, n1, t1); }
-      if (b[0] > 0) { put(a, n0, t0); put(b, n1, t1); put(b, n1, t0); }
+      let s0 = S[k], c0 = C[k], s1 = S[k + 1], c1 = C[k + 1]; if (seg <= 6) { const t = (k / seg * Math.PI * 2 + (k + 1) / seg * Math.PI * 2) / 2; s0 = s1 = Math.sin(t); c0 = c1 = Math.cos(t); } /* 邊很少的，一面就是一塊平面 */
+      if (a[0] > 0) { put(a, n0, k, s0, c0); put(a, n0, k + 1, s1, c1); put(b, n1, k + 1, s1, c1); }
+      if (b[0] > 0) { put(a, n0, k, s0, c0); put(b, n1, k + 1, s1, c1); put(b, n1, k, s0, c0); }
     }
   }
   return rawGeo(pos, nor);

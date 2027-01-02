@@ -96,13 +96,11 @@ const SHADOW_NEAR=42,shadowOnly=keep(new THREE.MeshBasicMaterial({colorWrite:fal
 function mergeHouses(items,part){
   let n=0;for(const [t] of items)n+=HOUSE_LOW[t][part].attributes.position.count;
   const P=new Float32Array(n*3),N=new Float32Array(n*3),C=new Float32Array(n*3),S=new Float32Array(n*4),E=new Float32Array(n),O=new Float32Array(n*2);let k=0;
-  const p=new THREE.Vector3(),turn=new THREE.Matrix3();
-  for(const [t,m,col] of items){const g=HOUSE_LOW[t][part].attributes,e=m.elements;turn.getNormalMatrix(m);
-    for(let i=0;i<g.position.count;i++,k++){
-      p.fromBufferAttribute(g.position,i).applyMatrix4(m).toArray(P,k*3);p.fromBufferAttribute(g.normal,i).applyMatrix3(turn).normalize().toArray(N,k*3);
-      C[k*3]=g.color.getX(i)*col.r;C[k*3+1]=g.color.getY(i)*col.g;C[k*3+2]=g.color.getZ(i)*col.b;
-      if(g.house)E[k]=g.house.getX(i);O[k*2]=e[12];O[k*2+1]=e[14];}
-    if(g.surf)S.set(g.surf.array,(k-g.position.count)*4);}
+  const turn=new THREE.Matrix3();
+  for(const [t,m,col] of items){const g=HOUSE_LOW[t][part].attributes,e=m.elements,f=turn.getNormalMatrix(m).elements,p=g.position.array,r=g.normal.array,c=g.color.array,lit=g.house&&g.house.array,count=g.position.count;if(g.surf)S.set(g.surf.array,k*4);
+    for(let i=0;i<count;i++,k++){const a=i*3,b=k*3,x=p[a],y=p[a+1],z=p[a+2],u=r[a],v=r[a+1],w=r[a+2],X=f[0]*u+f[3]*v+f[6]*w,Y=f[1]*u+f[4]*v+f[7]*w,Z=f[2]*u+f[5]*v+f[8]*w,s=1/(Math.sqrt(X*X+Y*Y+Z*Z)||1);
+      P[b]=e[0]*x+e[4]*y+e[8]*z+e[12];P[b+1]=e[1]*x+e[5]*y+e[9]*z+e[13];P[b+2]=e[2]*x+e[6]*y+e[10]*z+e[14];N[b]=X*s;N[b+1]=Y*s;N[b+2]=Z*s;
+      C[b]=c[a]*col.r;C[b+1]=c[a+1]*col.g;C[b+2]=c[a+2]*col.b;if(lit)E[k]=lit[i];O[k*2]=e[12];O[k*2+1]=e[14];}}
   const q=new THREE.BufferGeometry();for(const [name,a,w] of [['position',P,3],['normal',N,3],['color',C,3],['surf',S,4],['house',E,1],['lot',O,2]])q.setAttribute(name,new THREE.BufferAttribute(a,w));
   q.computeBoundingSphere();const o=new THREE.Mesh(q,part==='win'?windowMat:vcMat);o.castShadow=part!=='win';o.receiveShadow=true;world.add(o);return o;
 }

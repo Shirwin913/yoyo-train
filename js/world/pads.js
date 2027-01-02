@@ -34,5 +34,5 @@ function reshape(cx, cz, r, change, exact) {
     if (G.cut && G.cut[q]) continue; const i = q % w, j = Math.floor(q / w); if (i < 1 || j < 1 || i >= w - 1 || j >= w - 1) continue;
     const a = Y(q - 1) - Y(q + 1), b = Y(q - w) - Y(q + w), l = Math.hypot(a, 2 * step, b); G.n[q * 3] = a / l; G.n[q * 3 + 1] = 2 * step / l; G.n[q * 3 + 2] = b / l;
   }
-  WATER.sound(moved);
+  WATER.sound(moved); const A = G.mesh.geometry.attributes; A.position.needsUpdate = A.normal.needsUpdate = true;
 }

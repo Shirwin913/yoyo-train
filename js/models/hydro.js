@@ -1,39 +1,43 @@
-/* 水力發電站：挑一座合適的瀑布，崖頂築一道石砌的水壩，多出來的水從溢洪道翻過壩頂變成瀑布；
-   五條壓力鋼管沿著山壁下到水邊的石造廠房，發完電的水從廠房底下的拱洞流回湖裡，電則由高壓電塔送進城。
+/* 水力發電站：挑一段又深又窄的峽谷，築一座高壩把河攔成水庫（壩在 dam.js）。壩腳的一邊是溢洪道，另一邊是臨水的石造廠房，
+   水從五條壓力鋼管衝下來發電，再從廠房底下的拱洞流回河裡，電則由高壓電塔送進城。
    零件在 hydro-parts.js。用自己的亂數，不影響其他東西 */
 'use strict';
 
-/* 座標：原點是瀑布落水的地方，+z 是水流出去的方向，y=0 是水面。side 是廠房在瀑布的哪一邊；廠房那塊地另有自己的 u、v（u 往外、v 往湖）。
-   x、hw、hd 是那塊地的位置和半寬半深，floor 地坪的高度，hall 廠房的中心，yard 變電場的中心，top 鋼管的進水口離瀑布多遠，spill 溢洪道的半寬 */
-const HYDRO = { view: null, x: 58, hw: 38, hd: 13, floor: 5.6, hall: -9, yard: 29, top: 18.6, spill: 7.4 };
+/* 座標：原點是壩頂弧線的中點在河面上的位置，+z 是下游，y=0 是河面。side 是廠房在哪一邊；廠房那塊地另有自己的 u、v（u 往外、v 往下游）。
+   x、hw 是那塊地的位置和半寬，floor 地坪的高度，hall 廠房的中心，yard 變電場的中心。lake 是水庫淹到的範圍 */
+const HYDRO = { view: null, lake: null, x: 29, hw: 38, floor: 5.6, hall: -9, yard: 29 };
+function resetHydro() { HYDRO.view = HYDRO.lake = null; }
 
 /* ---------- 選地點 ---------- */
-/* 廠房那一側要有靠水的平地、前面是水，火車上看得到；崖頂要放得下水壩和蓄水池 */
-function planHydro(all) {
-  HYDRO.view = null; const H = HYDRO; let best = null;
-  for (const p of all) {
-    const a = p[0], b = p[p.length - 1], run = Math.hypot(b[0] - a[0], b[2] - a[2]), drop = a[1] - waterY; if (run < 10 || drop < 26 || drop > 125) continue;
-    const ry = Math.atan2(b[0] - a[0], b[2] - a[2]), c = Math.cos(ry), s = Math.sin(ry), at = (X, Z) => [b[0] + X * c + Z * s, b[2] - X * s + Z * c], free = (q, m) => trackDist(...q) > m && !townSpot(...q) && !onStation(...q, 20) && !onWest(...q, 4);
-    let far = 1e9, s0 = 0; for (let i = 0; i < Ns; i += 8) { const d = Math.hypot(TP[i * 3] - b[0], TP[i * 3 + 2] - b[2]); if (d < far) { far = d; s0 = i / Ns * L; } } const eyes = range(-9, 9, 1).filter(k => TUL[idxOf(s0 + k * 34)] < 0.1).map(k => frameAt(s0 + k * 34, 0));
-    for (const e of [-1, 1]) {
-      let top = 0, ok = true; for (const X of [-14, 7, 28]) for (const Z of [-6, -16, -27]) { const q = at(e * X, Z - run); if (!free(q, 46)) ok = false; top += Math.abs(baseH(...q) - a[1]) / 9; } if (!ok || top > 19) continue;
-      for (const zc of [-13, -9, -5, -1, 3, 7, 11, 15]) {
-        let work = 0, wet = 0, n = 0, bad = false; for (let u = -36; u <= 36 && !bad; u += 12) { for (const v of [-14, -6, 2, 10]) { const q = at(e * (H.x + u), zc + v), h = baseH(...q); n++; work += Math.abs(h - waterY - 1); if (h < waterY - 13 || h > waterY + 46 || !free(q, 44)) bad = true; } for (const v of [19, 28]) if (baseH(...at(e * (H.x + u), zc + v)) < waterY - 0.7) wet++; } if (bad || wet < 9) continue;
-        let seen = 0, wide = 0; for (const v of [44, 62, 82]) for (const u of [-32, -12, 8]) { const q = at(e * (H.x + u), zc + v); if (baseH(...q) < waterY + 5 && trackDist(...q) > 12) wide++; } /* 前方的水面越開闊越好看 */
-        const hall = at(e * 46, zc + 2); for (const f of eyes) { let clear = true; for (let t = 0.1; t < 0.92 && clear; t += 0.07) clear = baseH(lerp(f.x, hall[0], t), lerp(f.z, hall[1], t)) < lerp(f.y + 3, waterY + 16, t); if (clear) seen++; }
-        const score = 2.2 * wet + 2.6 * wide + 3 * Math.min(seen, 9) - 1.3 * work / n - 0.7 * top - 0.3 * Math.abs(drop - 62) - 0.05 * far; if (!best || score > best.score) best = { x: b[0], z: b[2], y: waterY, ry, at, side: e, zc, run, drop, path: p, score, seen, wet, work: work / n, far };
+/* 沿著大河找：兩岸要夠高、夾得夠緊，下游開闊而且火車上看得到，壩後的水不能淹到鐵道或從別的山谷漏掉。傳回溢洪道的水流經過的點 */
+function planHydro() {
+  const H = HYDRO, rows = [], free = (q, m) => trackDist(...q) > m && !townSpot(...q) && !onStation(...q, 20) && !onWest(...q, 4), eyes = range(0, Ns - 1, 24).map(Math.floor).filter(i => TUL[i] < 0.1);
+  let n = 1; while (n < rivX.length && Math.hypot(rivX[n] - rivX[n - 1], rivZ[n] - rivZ[n - 1]) < 12) n++; /* 第一條河比較寬 */
+  for (let i = 8; i < n - 8; i += 4) {
+    const x = rivX[i], z = rivZ[i], far = trackDist(x, z); if (Math.max(Math.abs(x), Math.abs(z)) > 2100 || far < 120 || far > 760 || !free([x, z], 120)) continue;
+    for (const d of [-1, 1]) {
+      const ry = Math.atan2((rivX[i + 5] - rivX[i - 5]) * d, (rivZ[i + 5] - rivZ[i - 5]) * d), c = Math.cos(ry), s = Math.sin(ry), at = (X, Z) => [x + X * c + Z * s, z - X * s + Z * c], ground = (X, Z) => coarseY(...at(X, Z)) - waterY;
+      let open = 0; for (const Z of [70, 110, 150, 190, 230]) if (ground(0, Z) < 3) open++; if (open < 2) continue; let seen = -1;
+      for (const P of [70, 64, 58, 52, 46]) {
+        const ends = [-1, 1].map(e => { for (let u = 51; u < 168; u += 3) if (Math.min(ground(...damAt(e * u, -2)), ground(...damAt(e * u, 9))) > P + DAM.deck + 1) return u + 9; return 0; }); if (!ends[0] || !ends[1] || ends[0] + ends[1] > 275) continue;
+        if (![[-ends[0], 20], [-ends[0] / 2, 60], [0, 120], [ends[1] / 2, 60], [ends[1], 20], [50, 110], [-50, 110]].every(q => free(at(...q), 46))) continue;
+        if (seen < 0) { seen = 0; for (const k of eyes) { const ex = TP[k * 3], ez = TP[k * 3 + 2]; if ((ex - x) * s + (ez - z) * c < 30 || Math.hypot(ex - x, ez - z) > 1100) continue; for (const [X, h] of [[-42, 50], [0, 30], [42, 50]]) { const q = at(X, 10); let clear = true; for (let u = 0.05; u < 0.96 && clear; u += 0.06) clear = coarseY(lerp(ex, q[0], u), lerp(ez, q[1], u)) < lerp(TP[k * 3 + 1] + 3.5, waterY + h, u); if (clear) seen++; } } }
+        const zc = damFront(41, P + DAM.deck - H.floor) + 18.5, digs = [-1, 1].map(e => { let m = 0; for (const u of [-34, -12, 10, 34]) for (const v of [-22, -6, 10]) m += Math.max(0, ground(e * (H.x + u), zc + v) - H.floor) / 12; return m; }), side = digs[0] < digs[1] ? -1 : 1;
+        rows.push({ x, z, y: waterY, ry, at, to: (X, Z) => [(X - x) * c - (Z - z) * s, (X - x) * s + (Z - z) * c], side, zc, P, ends, hall: side * (H.x + H.hall), score: 0.55 * Math.min(seen, 90) + 1.0 * P + 5 * open - 0.12 * (ends[0] + ends[1]) - 0.9 * digs[side > 0 ? 1 : 0] - 0.04 * Math.abs(far - 330) + 9 * (0.6 * Math.abs(s) + 0.35 * c) }); /* 最後一項：朝南或朝東西的壩面曬得到太陽 */
       }
     }
   }
-  if (!best) return null; const C = HYDRO.view = best, p = C.path, a = p[0], w = C.at(C.side * H.x, C.zc), D = C.dam = -C.run - 5.5, q = C.at(C.side * 7, D - 10.5), c = Math.cos(C.ry), s = Math.sin(C.ry);
-  levelGround({ x: w[0], z: w[1], ry: C.ry, hw: H.hw, hd: H.hd, flat: 0, y: waterY - 0.7, drop: [1.5, 10, 0.5], rise: 2.0 }); levelGround({ x: q[0], z: q[1], ry: C.ry, hw: 23, hd: 12.5, round: 8, flat: 1, y: a[1] - 1.8, drop: [3.2, 300, 1], rise: 1.0 });
-  /* 整地以後瀑布要重新貼著山壁流，並且從溢洪道的頂端開始。face 是水壩背水面的高度，pier 是閘墩擋住水的地方 */
-  C.pool = a[1] + 6; for (let i = 1; i < p.length; i++) p[i][1] = Math.min(p[i - 1][1], Math.max(waterY, baseH(p[i][0], p[i][2]))); const lip = C.at(0, D - 1.6); p.unshift([lip[0], C.pool, lip[1]]);
-  const back = (x, z) => [(x - C.x) * c - (z - C.z) * s, (x - C.x) * s + (z - C.z) * c - D]; C.face = (x, z) => { const [X, t] = back(x, z); return Math.abs(X) < H.spill + 0.6 && t > -3 && t < 7 ? C.pool - ogee(t) : -1e3; }; C.pier = (x, z) => { const [X, t] = back(x, z); return t < 3.6 && (Math.abs(Math.abs(X) - 2.7) < 0.75 || Math.abs(X) > H.spill - 0.1) ? 1 : 0; };
-  westLot(w[0], w[1], C.ry, H.hw + 5, H.hd + 7, true); westLot(q[0], q[1], C.ry, 25, 14, true); hydroModel(C); return p;
+  const C = rows.sort((a, b) => b.score - a.score).slice(0, 40).find(q => H.lake = floodValley(q, q.P, free)); if (!C) return null; H.view = C;
+  /* 替廠房挖出平地，再把溢洪道和尾水前面的河床挖深 */
+  const e = C.side, X0 = -e * DAM.gate, W = spillway(C.P), Z0 = damAt(Math.asin(X0 / DAM.bend) * DAM.bend, 0)[1], pad = (X, Z, hw, hd, o) => { const q = C.at(X, Z); levelGround(Object.assign({ x: q[0], z: q[1], ry: C.ry, hw, hd, flat: 0 }, o)); westLot(q[0], q[1], C.ry, hw + 5, hd + 5, true); };
+  pad(e * H.x, C.zc - 5.5, H.hw + 1.5, 19, { y: waterY - 0.7, drop: [1.5, 10, 0.5], rise: 2.0 }); pad(e * 7, C.zc + 34, 52, 24, { y: waterY - 4, cut: true, drop: [1, 1, 1], rise: 1.5 }); pad(X0, (Z0 + W.end + C.zc + 20) / 2, 16, 22, { y: waterY - 4, cut: true, drop: [1, 1, 1], rise: 1.5 });
+  C.ends.forEach((s, i) => { const k = (i ? 1 : -1) * (s - 11), q = C.at(...damAt(k, 3)); levelGround({ x: q[0], z: q[1], ry: C.ry - k / DAM.bend, hw: 9, hd: 8.5, flat: 0, cut: true, y: waterY + C.P + DAM.deck - 0.3, drop: [1, 1, 1], rise: 1.6 }); }); /* 壩頂兩端的門樓，不要被山埋住 */
+  { const q = C.at((C.ends[1] - C.ends[0]) / 2, 20); westLot(q[0], q[1], C.ry, (C.ends[0] + C.ends[1]) / 2 + 4, 30, true); }
+  /* 水流貼著溢洪道：face 是水道表面的高度，pier 是閘墩擋住水的地方 */
+  const inChute = (x, z, f, no) => { const [X, Z] = C.to(x, z), t = Z - Z0; return Math.abs(X - X0) < DAM.spill + 0.6 && t > -3 && t < W.end + 5 ? f(Math.abs(X - X0), t) : no; };
+  C.face = (x, z) => inChute(x, z, (X, t) => waterY + W.y(t), -1e3); C.pier = (x, z) => inChute(x, z, (X, t) => t < 11 && Math.abs(X - 4.9) < 1.5 ? 1 : 0, 0);
+  hydroModel(C); return range(-1.4, W.end + 2, 2.4).map(t => { const q = C.at(X0, Z0 + t); return [q[0], waterY + W.y(t), q[1]]; });
 }
-/* 溢洪道的曲線：離壩頂 t 公尺的地方，比水面低多少 */
-const ogee = t => 0.55 + 0.22 * Math.max(0, t) ** 1.9;
 
 /* ---------- 廠房 ---------- */
 function hydroModel(C) {
@@ -82,30 +86,6 @@ function hydroModel(C) {
   /* 尾水：拱洞裡沖出來的白水，越遠越散開、越淡 */
   for (const u of tail) foamPatch(range(0, 16, 1).map(j => range(-4, 4, 1).map(i => { const t = j / 16, w = 2.3 + 4.6 * t, v = front - 1.4 + 26 * t, o = i / 4, p = at(u + o * w, v), a = at(u + o * w + o * 0.5, v + 1), k = lerp(7, 1.4, t); return [...p, (a[0] - p[0]) * k, (a[1] - p[1]) * k, (1.0 - 0.95 * t ** 0.8) * (1 - o * o * 0.85), 0.35 * (1 - t) ** 3 * (1 - o * o)]; })));
 
+  S(SK.flag, Bx(W * 2, 8, 17), T.dress, 0, -4.06, -20.5); /* 廠房和壩腳之間的空地 */
   damModel(C, K, glow); C.body = [meshOf(lists.S, hydroMat)]; meshOf(lists.W, windowMat, null, false); meshOf(lists.L, lampMat, null, false); lightPools(pools); const small = meshOf(lists.D, hydroMat); C.fine = [small]; TOWN_LOD.push([small.geometry.boundingSphere.center, small, 300]);
-}
-
-/* ---------- 水壩與鋼管 ---------- */
-function damModel(C, K, glow) {
-  const H = HYDRO, T = HYDRO_TONE, { side: e, zc, y, dam: D } = C, Y = C.pool - y, k = turnKit(K, 0, Y, D, 0), S = (s, g, c, ...a) => k.S(as(s, g), c, ...a), gx = e * H.top, hw = H.spill, off = range(-2, 2, 1).map(i => i * 3.1);
-  /* 壩體：兩側是有扶壁的石牆，頂上挑出一條步道。中間三孔溢洪道，水從曲面上翻下去 */
-  const wall = [[-2.2, 1.2], [1.2, 1.2], [1.2, -0.8], [2.0, -3], [6.2, -12], [7.4, -24], [-2.2, -24]]; for (const [a, b] of [[-14.4, -hw - 0.6], [hw + 0.6, 28.4]]) { const len = b - a, X = e * (a + b) / 2, f = turnKit(k, X, 0, 1.2, 0); S(SK.ashlar, sidePlate(wall, [], len), T.stone, X); machicoulis(f, len, 1.2, 0.8, T.stone); S(SK.flag, Bx(len, 0.24, 4.4), T.dress, X, 1.3, -0.1); }
-  for (const X of [-13.6, 10.9, 13.85, 16.95, 20.05, 23.15, 26.5]) S(SK.ashlar, sidePlate([[1.0, 0], [2.0, -0.6], [3.2, -3.4], [7.6, -12.4], [9, -24], [1.0, -24]], [], 1.3), T.base, e * X);
-  S(SK.ashlar, sidePlate([[-3, -0.6], ...range(0, 7, 0.5).map(t => [t, -ogee(t) - 0.06]), [7.4, -24], [-3, -24]], [], hw * 2), T.wet); for (const s of [-1, 1]) S(SK.ashlar, sidePlate([[-3.4, 3], [0.7, 3], [0.9, 0.6], [3.4, -2.2], [3.7, -6], [-3.4, -6]], [], 1.35), T.stone, s * 2.7);
-  S(SK.ashlar, plate(boxPts(-hw, -1.3, hw, 3.2), [-1, 0, 1].map(i => shifted(openingPts(4.02, 3.2, 1.5), i * 5.4, -1.2)), 3.4), T.stone, 0, 0, -1.2); for (const i of [-1, 0, 1]) voussoirs(turnKit(k, 0, 0, 0.5, 0), i * 5.4, 0.5, 2.01, 0.6, 0.3, T.dress); S(SK.plaster, RB(hw * 2, 0.34, 4.0, 0.05), T.dress, 0, 3.3, -1.2); balustrade(k, -hw, hw, 3.45, 0.5); for (const i of [-1, 0, 1]) sluice(k, i * 5.4, 3.45, -2.4, 2.8);
-  /* 溢洪道兩旁的塔樓 */
-  for (const s of [-1, 1]) { const X = s * (hw + 2.0); S(SK.ashlar, sidePlate([[-3, 1], [2.7, 1], [2.9, -2], [7.6, -11], [8.4, -24], [-3, -24]], [], 4.2), T.stone, X); archBlock(k, X, -0.4, { w: 4.2, d: 5.0, foot: 0.4, top: 10.2, s: 0.55, plinth: 0, bands: [2.2, 6.0], wide: 0.7, piers: (i, len) => [-len / 2 + 0.3, len / 2 - 0.3], rows: [{ y: 2.7, w: 0.95, h: 2.8, n: [1, 1] }, { y: 6.5, w: 0.7, h: 1.7, n: [2, 2], gap: 1.25 }] }); pyramidRoof(k, X, -0.4, 2.8, 10.9, 6.4, T.copper); glow(C.at(X, D + 3), Y + 5, 5); }
-  /* 進水口的閘門房，鋼管從壩腳的拱洞穿出來 */
-  archBlock(k, gx, -1.6, { w: 15.6, d: 7, foot: 0.4, top: 8.4, s: 0.7, plinth: 1.2, wide: 0.9, piers: (i, len) => i % 2 ? [-len / 2 + 0.4, len / 2 - 0.4] : range(-2.5, 2.5, 1).map(j => j * 3), rows: [{ y: 2.5, w: 1.5, h: 3.9, n: [5, 2], gap: 3 }] }); gableRoof(k, gx, -1.6, 16.4, 8.6, 9.0, 4.8, T.slate); for (const o of off) k.S(as(SK.plaster, latheZ([[1.2, -2], [1.75, -2], [1.75, 0.5], [1.5, 0.7], [1.2, 0.5]], 28)), T.dress, gx + o, -5.0, 4.4);
-  /* 蓄水池的另外三面 */
-  for (const [X, Z, w, d] of [[-13.7, -12, 1.4, 20], [27.7, -12, 1.4, 20], [7, -21.6, 42.8, 1.4]]) { S(SK.ashlar, Bx(w, 14, d), T.stone, e * X, -6, Z); S(SK.plaster, RB(w + 0.5, 0.3, d + 0.5, 0.06), T.dress, e * X, 1.1, Z); } { const m = new THREE.Mesh(new THREE.PlaneGeometry(41, 19.4).rotateX(-Math.PI / 2), pondMat), p = C.at(e * 7, D - 11.6); m.position.set(p[0], y + Y - 0.28, p[1]); m.rotation.y = C.ry; world.add(m); }
-
-  /* 壓力鋼管：貼著山壁往下，每隔一段有鞍座，坡度變化的地方是大塊的鎮墩，旁邊是檢修用的階梯 */
-  const A = [gx, D + 6.4], B = [e * (H.x + H.hall), zc - 15.6], len = Math.hypot(B[0] - A[0], B[1] - A[1]), a = Math.atan2(B[0] - A[0], B[1] - A[1]), c = Math.cos(a), s = Math.sin(a), n = Math.max(5, Math.ceil(len / 2.4)), spot = (t, o) => [lerp(A[0], B[0], t) + o * c, lerp(A[1], B[1], t) - o * s], land = (t, o) => { const p = C.at(...spot(t, o)); return groundY(p[0], p[1]) - y; };
-  const low = range(0, n, 1).map(i => Math.max(...[-7, -3.5, 0, 3.5, 7].map(o => land(i / n, o))) + 1.7), v = low.slice(); v[0] = Math.max(v[0], Y - 5.4); v[n] = H.floor + 2.6; for (let q = 0; q < 7; q++) for (let i = 1; i < n; i++) v[i] = Math.max(low[i], (v[i - 1] + v[i + 1]) / 2); const lane = (o, up) => v.map((h, i) => { const p = spot(i / n, o); return [p[0], h + (up || 0), p[1]]; });
-  for (const o of off) { const P = lane(o), end = B[0] + o; K.S(as(SK.paint, tube([[gx + o, Y - 5, D + 1.5], [gx + o, Y - 5, D + 4.4], ...P.slice(1, -1), [end, v[n], B[1]], [end, v[n], B[1] + 4.6]], 1.12, 22, false, (n + 3) * 3)), T.pipe); for (let i = 1; i < n; i++) { const p = P[i], q = P[i + 1], l = Math.hypot(...q.map((w, j) => w - p[j])) || 1; for (const t of [0, 0.5]) { const m = p.map((w, j) => lerp(w, q[j], t)); K.S(as(SK.paint, limb(m, m.map((w, j) => w + (q[j] - p[j]) / l * 0.16), 1.25, 1.25, 22)), 0x596361); } } }
-  for (let i = 2; i < n; i += 2) { const block = i % 8 === 0, p = spot(i / n, 0), g = Math.min(...[-8.4, -4, 0, 4, 8.4].map(o => land(i / n, o))) - 1.6, top = v[i] + (block ? 2.0 : -0.5), b = turnKit(K, p[0], 0, p[1], a); if (block) b.S(as(SK.ashlar, Bx(17.6, top - g, 3.0)), T.stone, 0, (top + g) / 2, 0); else for (const o of off) b.S(as(SK.ashlar, Bx(2.0, top - g, 1.0)), T.stone, o, (top + g) / 2, 0); b.S(as(SK.plaster, RB(block ? 18.2 : 16.4, block ? 0.4 : 0.2, block ? 3.6 : 1.2, 0.05)), T.dress, 0, top, 0); if (block) for (const X of [-8.4, 8.4]) b.S(as(SK.ashlar, sidePlate([[0, top - 0.6], [2.6, g], [0, g]], [], 1.2)), T.base, X, 0, 1.4); }
-  archBlock(K, B[0], B[1] + 0.4, { w: 18, d: 4.4, foot: H.floor - 6, top: H.floor + 7.4, s: 0.6, plinth: 0 });
-  const rail = lane(9.6, 0.1); for (const o of [9.0, 10.2]) for (const up of [-0.45, 0.6]) K.S(as(SK.iron, tube(lane(o, up), 0.04, 6, false, n * 2)), T.iron); for (let i = 0; i < n; i++) { const p = rail[i], q = rail[i + 1], l = Math.hypot(q[0] - p[0], q[1] - p[1], q[2] - p[2]), m = Math.max(1, Math.round(l / 0.36)); for (let j = 0; j < m; j++) { const t = j / m; turned(K.D, lerp(p[0], q[0], t), lerp(p[1], q[1], t) - 0.6, lerp(p[2], q[2], t), a)(as(SK.iron, Bx(1.1, 0.05, 0.3)), 0x5d6664); } for (const o of [9.0, 10.2]) { const g = spot(i / n, o), f = land(i / n, o) - 0.4; K.S(as(SK.iron, Bx(0.09, v[i] + 0.6 - f, 0.09)), T.iron, g[0], (v[i] + 0.6 + f) / 2, g[1]); } }
-  const mid = C.at((A[0] + B[0]) / 2, (A[1] + B[1]) / 2); westLot(mid[0], mid[1], C.ry + a, 11, len / 2, true); C.pipes = [0, 0.25, 0.5, 0.75, 1].map(t => { const q = C.at(...spot(t, 0)); return [q[0], 0, q[1]]; });
 }

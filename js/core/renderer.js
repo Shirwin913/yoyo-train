@@ -18,7 +18,7 @@ renderer.shadowMap.enabled=true;renderer.shadowMap.type=THREE.PCFSoftShadowMap;
 $('app').appendChild(renderer.domElement);
 const scene=new THREE.Scene();
 scene.fog=new THREE.Fog(0xcfe9f7,250,1300);
-const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.1,4200);
+const camera=new THREE.PerspectiveCamera(60,innerWidth/innerHeight,0.1,5600);
 addEventListener('resize',()=>{camera.aspect=innerWidth/innerHeight;camera.updateProjectionMatrix();renderer.setSize(innerWidth,innerHeight);});
 const hemi=new THREE.HemisphereLight(0xbcd4ee,0x4a4030,0.2);scene.add(hemi);
 const sun=new THREE.DirectionalLight(0xffffff,0.9);

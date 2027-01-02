@@ -51,6 +51,16 @@ function photoLight(hd,yaws){
   }
   return best;
 }
+/* 鏡頭在 yaw 方向、dist 公尺外的時候，車頭和後面的車身有幾處被樹或山坡擋住 */
+function veiled(s,yaw,dist){
+  const head=frameAt(s,0),x=head.x+Math.sin(head.hd+yaw)*dist,z=head.z+Math.cos(head.hd+yaw)*dist;let n=0;
+  for(const back of [0,13,28]){
+    const p=frameAt(s-back,0),dx=x-p.x,dz=z-p.z,far=Math.hypot(dx,dz);
+    if(canopy.obstructed(p.x,p.y+2,p.z,dx/far,dz/far,far+5))n++;
+    if([0.4,0.6,0.8].some(t=>groundY(p.x+dx*t,p.z+dz*t)>p.y+3))n++;
+  }
+  return n;
+}
 // 在軌道兩側測量五條視線上的稜線高度，優先選前方開闊、背後有層次的山谷。
 function mountainView(){
   let best={score:-Infinity,s:stations[0].stopS,yaw:1.1,t:0.33};
@@ -137,7 +147,7 @@ function previewSite(site){
   $('tour').querySelector('[data-site="power"]').disabled=!power;
   photoFocus=null;photoStill=true;
   if(site==='town'){
-    const sc=stations[0].sc,p=frameAt(sc+3,36.5),eye=frameAt(sc-37,21);
+    const sc=stations[0].sc,p=frameAt(sc+3,40.5),eye=frameAt(sc-37,21);
     photoFocus=new THREE.Vector3(p.x,groundY(p.x,p.z)+3.45,p.z);
     sHead=stations[0].stopS;
     light={yaw:Math.atan2(eye.x-p.x,eye.z-p.z),t:0.364};
@@ -153,11 +163,19 @@ function previewSite(site){
   }else if(site==='castle'&&keep){
     light=landmarkView(keep,[0,36,0],[[-44,16,30],[44,16,30]],[[-60,10,158],[60,10,158],[-30,16,176],[96,18,150],[-96,18,150],[64,44,190],[-64,44,190],[120,50,170],[-120,50,170],[20,60,210],[80,84,190]]);sHead=stations[0].stopS;lens=camera.aspect>1.05?48:70;
   }else if(site==='power'&&power){
-    const e=power.side;light=landmarkView(power,[e*30,Math.min(32,power.drop*0.5),-8],[[-e*30,8,8],[e*20,8,8],[e*62,8,8]],[[-e*6,20,98],[e*18,18,100],[e*44,16,96],[-e*24,26,92],[e*74,22,96],[e*6,38,114],[e*44,36,112],[-e*22,50,84],[e*86,26,88],[e*8,16,78],[e*50,15,78],[e*24,58,102],[e*52,62,96],[-e*12,66,92],[e*30,86,102],[e*28,14,62],[e*56,11,38],[e*36,10,34],[-e*52,16,34]]);sHead=stations[0].stopS;lens=camera.aspect>1.05?55:76;
+    const e=power.side,h=power.P;light=landmarkView(power,[e*3,h*0.5,16],[[-power.ends[0]*0.6,h*0.92,12],[power.ends[1]*0.6,h*0.92,12],[-e*29,8,52],[e*20,12,74]],[[-e*18,26,214],[e*22,22,206],[0,46,228],[-e*36,58,214],[e*40,60,210],[-e*10,84,236],[e*24,96,232],[-e*46,104,206],[e*52,108,204],[0,124,250],[-e*26,20,176],[e*30,18,172],[0,34,262],[e*12,60,290],[-e*20,118,300]]);sHead=stations[0].stopS;lens=camera.aspect>1.05?55:76;
   }else if(site==='canyon'&&canyonView&&canyonView.town){ // 西部小鎮：火車從鎮前經過
     const {along,side,dist}=canyonView,p=frameAt(along+4,side*dist*0.66);
     photoFocus=new THREE.Vector3(p.x,groundY(p.x,p.z)+3.2,p.z);sHead=along-14;
-    light={yaw:p.hd+side*0.24,t:0.37};orbitPitch=0.13;orbitDist=canyonView.town*0.35+18;lens=52;
+    orbitDist=canyonView.town*0.35+18;lens=52;let least=Infinity;
+    [0.13,0.20,0.30].forEach((pitch,i)=>[0.24,0.08,0.42,-0.10,0.60,-0.30,0.80,2.90,3.06,2.72,2.54,3.24,2.34].forEach((turn,j)=>{ // 從幾個角度裡挑一個沒有被岩柱或山坡擋住的
+      const yaw=p.hd+side*turn;let cost=i*1.5+j;
+      for(let t=0.35;t<=1.1;t+=0.05){const r=orbitDist*t,x=p.x+Math.sin(yaw)*Math.cos(pitch)*r,z=p.z+Math.cos(yaw)*Math.cos(pitch)*r;if(groundY(x,z)>photoFocus.y+Math.sin(pitch)*r-1.5||onWest(x,z,3))cost+=20;}
+      for(const a of [-0.65,-0.35,0.35,0.65])for(const d of [6,12,20,30]){ // 畫面兩側也不能貼著山壁
+        const r=Math.cos(pitch),x=p.x+Math.sin(yaw)*r*orbitDist-Math.sin(yaw+a)*r*d,z=p.z+Math.cos(yaw)*r*orbitDist-Math.cos(yaw+a)*r*d;if(groundY(x,z)>photoFocus.y+Math.sin(pitch)*(orbitDist-d)-1||onWest(x,z,1)&&d<20)cost+=6;
+      }
+      if(cost<least){least=cost;light={yaw,t:0.37};orbitPitch=pitch;}
+    }));
   }else if(site==='canyon'&&canyonView){
     const {along,side,x,z,h}=canyonView,f=frameAt(along,0);
     sHead=along+vehicles[0].len/2;
@@ -166,8 +184,12 @@ function previewSite(site){
   }else if(site==='mountain'){
     light=mountainView();sHead=light.s;orbitPitch=0.115;orbitDist=86;lens=46;
   }else if(site==='bridge'&&bridge){
-    sHead=bridge.mid+17;
-    light=photoLight(frameAt(sHead,0).hd,[1.18,-1.18]);orbitPitch=0.04;orbitDist=58;lens=35;
+    let best=-Infinity;
+    for(const shift of [17,34,0,51,-17])for(const yaw of [1.18,-1.18]){ // 橋頭常有樹，挑看得清楚的那一段和那一側
+      const s=bridge.mid+shift,l=photoLight(frameAt(s,0).hd,[yaw]),score=l.score-1.5*veiled(s,yaw,58)-Math.abs(shift-17)*0.01;
+      if(score>best){best=score;sHead=s;light=l;}
+    }
+    orbitPitch=0.04;orbitDist=58;lens=35;
   }else if(site==='forest'){
     let best=-Infinity;
     for(let s=0;s<L;s+=8){
@@ -175,7 +197,8 @@ function previewSite(site){
       if(BR[i]>0.2||TUL[i]>0.1||stations.some(st=>Math.abs(((s-st.sc)%L+1.5*L)%L-L/2)<130))continue; /* 車站前後拍不到山林 */
       const pole=(s+14)%48;if(pole<9||pole>39)continue; /* 避開鏡頭前的電報桿（railside.js 每 48 公尺一根） */
       const f=frameAt(s-6,-8),h=terrainH(f.x,f.z);
-      const score=3*FOR+NORD-2*TOWN-2*BIO-Math.abs(h-f.y)*0.3-Math.abs(TT[i*3+1])*3+photoLight(f.hd,[0.62]).score*0.8;
+      let score=3*FOR+NORD-2*TOWN-2*BIO-Math.abs(h-f.y)*0.3-Math.abs(TT[i*3+1])*3+photoLight(f.hd,[0.62]).score*0.8;
+      if(score>best)score-=1.5*veiled(s,0.62,20);
       if(score>best){best=score;sHead=s;}
     }
     light=photoLight(frameAt(sHead,0).hd,[0.62]);orbitPitch=0.075;orbitDist=20;lens=35;

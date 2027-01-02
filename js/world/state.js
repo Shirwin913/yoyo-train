@@ -6,13 +6,21 @@ let world=null,seed=0,Ns=0,L=1,TP=null,TT=null,BR=null,TU=null,TUL=null,buckets=
 let stations=[],crossings=[],bridges=[],tunnels=[],flocks=[],balloons=[],boats=[],mills=[],fields=[];
 let NT_d=1e9,NT_i=0,TW=0,BIO=0,RIV=0,RD=1e9,RW=0,FOR=0,MTN=0,TOWN=0,NORD=0;let falls=[],flies=null,zoneArr=null,townC=null,rainbowT=0;const CELL=40,RC=80;let rbuckets=null,rivX=null,rivZ=null,rivW=null;
 const bkey=(ix,iz)=>(ix+500)*1000+(iz+500);
-function nearest(x,z){const ix=Math.floor(x/CELL),iz=Math.floor(z/CELL);let bd=1e18,bi=-1;
-  for(let dx=-1;dx<=1;dx++)for(let dz=-1;dz<=1;dz++){const arr=buckets.get(bkey(ix+dx,iz+dz));if(!arr)continue;
-    for(let k=0;k<arr.length;k++){const i=arr[k];const ax=TP[i*3]-x,az=TP[i*3+2]-z;const d=ax*ax+az*az;if(d<bd){bd=d;bi=i;}}}
+/* 把許多點依位置放進 size 公尺見方的格子；at(x, z) 傳回四周 reach 格以內的點，同一格只找一次 */
+class Nearby {
+  constructor(size,reach){this.size=size;this.reach=reach;this.cells=new Map();this.found=new Map();}
+  add(x,z,i){const k=bkey(Math.floor(x/this.size),Math.floor(z/this.size));let a=this.cells.get(k);if(!a)this.cells.set(k,a=[]);a.push(i);}
+  at(x,z){
+    const ix=Math.floor(x/this.size),iz=Math.floor(z/this.size),key=bkey(ix,iz);let l=this.found.get(key);if(l)return l;
+    l=[];for(let dx=-this.reach;dx<=this.reach;dx++)for(let dz=-this.reach;dz<=this.reach;dz++)for(const i of this.cells.get(bkey(ix+dx,iz+dz))||[])l.push(i);
+    this.found.set(key,l=Int32Array.from(l));return l;
+  }
+}
+function nearest(x,z){const l=buckets.at(x,z);let bd=1e18,bi=-1;
+  for(let k=0;k<l.length;k++){const i=l[k],ax=TP[i*3]-x,az=TP[i*3+2]-z,d=ax*ax+az*az;if(d<bd){bd=d;bi=i;}}
   NT_d=bi<0?1e9:Math.sqrt(bd);NT_i=bi<0?0:bi;}
-function riverQuery(x,z){RD=1e9;RW=0;if(!rbuckets)return;const ix=Math.floor(x/RC),iz=Math.floor(z/RC);let bd=1e18,bi=-1;
-  for(let dx=-2;dx<=2;dx++)for(let dz=-2;dz<=2;dz++){const arr=rbuckets.get(bkey(ix+dx,iz+dz));if(!arr)continue;
-    for(let k=0;k<arr.length;k++){const i=arr[k];const ax=rivX[i]-x,az=rivZ[i]-z;const d=Math.sqrt(ax*ax+az*az)-rivW[i];if(d<bd){bd=d;bi=i;}}}
+function riverQuery(x,z){RD=1e9;RW=0;if(!rbuckets)return;const l=rbuckets.at(x,z);let bd=1e18,bi=-1;
+  for(let k=0;k<l.length;k++){const i=l[k],ax=rivX[i]-x,az=rivZ[i]-z,d=Math.sqrt(ax*ax+az*az)-rivW[i];if(d<bd){bd=d;bi=i;}}
   if(bi>=0){RW=rivW[bi];RD=bd+RW;}}/* 比的是離岸邊的距離，兩河交會處的地面才會連續 */
 function terrainH(x,z){let h=baseH(x,z);nearest(x,z);TW=0;
   if(NT_d<45){const i=NT_i,ty=TP[i*3+1],target=ty-0.75,d=NT_d,u=TUD?TUD[i]:-999;let W=1-smooth(10,45,d);TW=W;

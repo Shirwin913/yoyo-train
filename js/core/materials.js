@@ -21,17 +21,24 @@ const _m4=new THREE.Matrix4(),_eu=new THREE.Euler(),_q=new THREE.Quaternion(),_s
 function grp(list,ox,oy,oz,ry,s){s=s||1;return (geo,col,x,y,z,rx,ryy,rz)=>{const sk=geo.userData.skin;if(sk&&!geo.attributes.surf&&OWN_GRAIN.has(sk))bakeSkin(geo,sk); /* 表面標記，見 masonry.js */
   _eu.set(rx||0,ryy||0,rz||0);_q.setFromEuler(_eu);_ps.set(x||0,y||0,z||0);_sc.set(1,1,1);_m4.compose(_ps,_q,_sc);geo.applyMatrix4(_m4);if(sk&&!geo.attributes.surf)bakeSkin(geo,sk);
   _eu.set(0,ry||0,0);_q.setFromEuler(_eu);_ps.set(ox,oy,oz);_sc.set(s,s,s);_m4.compose(_ps,_q,_sc);geo.applyMatrix4(_m4);list.push([geo,col]);return geo;};}
-function mergeGeos(list){let total=0;const arr=list.map(([g,c])=>{const n=g.index?g.toNonIndexed():g;if(!n.attributes.normal)n.computeVertexNormals();total+=n.attributes.position.count;return [n,c];});
-  const pos=new Float32Array(total*3),nor=new Float32Array(total*3),col=new Float32Array(total*3);let o=0;const cc=new THREE.Color();
-  for(const [g,c] of arr){const n=g.attributes.position.count;pos.set(g.attributes.position.array,o*3);nor.set(g.attributes.normal.array,o*3);cc.set(c||0);const sh=g.attributes.shade;
-    for(let i=0;i<n;i++){const k=sh?sh.getX(i):1;col[(o+i)*3]=cc.r*k;col[(o+i)*3+1]=cc.g*k;col[(o+i)*3+2]=cc.b*k;}o+=n;}
-  const m=new THREE.BufferGeometry();m.setAttribute('position',new THREE.BufferAttribute(pos,3));m.setAttribute('normal',new THREE.BufferAttribute(nor,3));m.setAttribute('color',new THREE.BufferAttribute(col,3));
-  if(arr.some(([g])=>g.attributes.surf)){const surf=new Float32Array(total*4);let q=0;for(const [g] of arr){if(g.attributes.surf)surf.set(g.attributes.surf.array,q*4);q+=g.attributes.position.count;}m.setAttribute('surf',new THREE.BufferAttribute(surf,4));}
+function mergeGeos(list){
+  let total=0,skin=false;for(const it of list){let g=it[0];if(!g.attributes.normal){if(g.index)it[0]=g=g.toNonIndexed();g.computeVertexNormals();}total+=g.index?g.index.count:g.attributes.position.count;if(g.attributes.surf)skin=true;}
+  const pos=new Float32Array(total*3),nor=new Float32Array(total*3),col=new Float32Array(total*3),surf=skin?new Float32Array(total*4):null,cc=new THREE.Color();let o=0;
+  for(const [g,c] of list){
+    const {position,normal,shade,surf:face}=g.attributes,P=position.array,N=normal.array,S=shade&&shade.array,F=face&&face.array,I=g.index&&g.index.array,n=I?g.index.count:position.count;cc.set(c||0);const {r,g:gr,b}=cc;
+    if(!I){pos.set(P,o*3);nor.set(N,o*3);if(F)surf.set(F,o*4);}
+    for(let i=0;i<n;i++,o++){
+      const v=I?I[i]:i,k=S?S[v]:1,q=o*3;col[q]=r*k;col[q+1]=gr*k;col[q+2]=b*k;if(!I)continue;
+      const a=v*3;pos[q]=P[a];pos[q+1]=P[a+1];pos[q+2]=P[a+2];nor[q]=N[a];nor[q+1]=N[a+1];nor[q+2]=N[a+2];
+      if(F){const s=o*4,f=v*4;surf[s]=F[f];surf[s+1]=F[f+1];surf[s+2]=F[f+2];surf[s+3]=F[f+3];}
+    }
+  }
+  const m=new THREE.BufferGeometry();for(const [name,a,w] of [['position',pos,3],['normal',nor,3],['color',col,3],['surf',surf,4]])if(a)m.setAttribute(name,new THREE.BufferAttribute(a,w));
   m.computeBoundingSphere();return m;}
 const NL=String.fromCharCode(10);
-function tileNoise(size,cells,oct,seed){const out=new Float32Array(size*size);let amp=1,tot=0;for(let o=0;o<oct;o++){const n=cells<<o;const g=new Float32Array(n*n);let s=seed+o*7919;for(let i=0;i<n*n;i++){s=(s*16807)%2147483647;g[i]=s/2147483647;}
-  for(let y=0;y<size;y++)for(let x=0;x<size;x++){const fx=x/size*n,fy=y/size*n;const x0=Math.floor(fx),y0=Math.floor(fy);const tx=fx-x0,ty=fy-y0;const sx=tx*tx*(3-2*tx),sy=ty*ty*(3-2*ty);const x1=(x0+1)%n,y1=(y0+1)%n;
-    const a=g[y0*n+x0],b=g[y0*n+x1],c=g[y1*n+x0],d=g[y1*n+x1];out[y*size+x]+=amp*(a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy);}tot+=amp;amp*=0.5;}for(let i=0;i<out.length;i++)out[i]/=tot;return out;}
+function tileNoise(size,cells,oct,seed){const out=new Float32Array(size*size),X0=new Uint16Array(size),X1=new Uint16Array(size),SX=new Float64Array(size);let amp=1,tot=0;for(let o=0;o<oct;o++){const n=cells<<o;const g=new Float32Array(n*n);let s=seed+o*7919;for(let i=0;i<n*n;i++){s=(s*16807)%2147483647;g[i]=s/2147483647;}
+  for(let x=0;x<size;x++){const fx=x/size*n,x0=Math.floor(fx),tx=fx-x0;X0[x]=x0;X1[x]=(x0+1)%n;SX[x]=tx*tx*(3-2*tx);}
+  for(let y=0,i=0;y<size;y++){const sy=SX[y],r0=X0[y]*n,r1=X1[y]*n;for(let x=0;x<size;x++,i++){const x0=X0[x],x1=X1[x],sx=SX[x],a=g[r0+x0],b=g[r0+x1],c=g[r1+x0],d=g[r1+x1];out[i]+=amp*(a+(b-a)*sx+(c-a)*sy+(a-b-c+d)*sx*sy);}}tot+=amp;amp*=0.5;}for(let i=0;i<out.length;i++)out[i]/=tot;return out;}
 function texFrom(size,R,G,B){const c=document.createElement('canvas');c.width=c.height=size;const g=c.getContext('2d');const img=g.createImageData(size,size);const d=img.data;for(let i=0;i<size*size;i++){d[i*4]=clamp(R[i],0,1)*255;d[i*4+1]=clamp(G[i],0,1)*255;d[i*4+2]=clamp(B[i],0,1)*255;d[i*4+3]=255;}
   g.putImageData(img,0,0);const t=new THREE.CanvasTexture(c);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.anisotropy=8;return t;}
 const TERR_TEX=(()=>{const S=256;const n1=tileNoise(S,8,5,11),n2=tileNoise(S,4,4,23),n3=tileNoise(S,16,4,37),n4=tileNoise(S,32,3,51);const R=new Float32Array(S*S),G=new Float32Array(S*S),B=new Float32Array(S*S);let s=99;const rnd=()=>{s=(s*16807)%2147483647;return s/2147483647;};

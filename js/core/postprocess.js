@@ -204,7 +204,7 @@ void main(){
   // 遠處的薄霧：朝太陽的方向是金色，背光的方向是藍紫色，遠近才分得開。
   float toSun=pow(max(dot(normalize(viewPos(vU)),sunView)*0.5+0.5,0.0),3.0);
   vec3 gold=mix(vec3(0.30,0.29,0.40),vec3(1.05,0.60,0.27),toSun);
-  float veil=haze*(1.0-exp(-max(z-14.,0.)*0.006))*(1.0-smoothstep(450.,1700.,z));
+  float veil=haze*(1.0-exp(-max(z-14.,0.)*0.006))*(1.0-smoothstep(600.,2400.,z));
   c=mix(c,mix(mix(vec3(0.34,0.43,0.53),gold,warmth),vec3(0.052,0.097,0.19),dusk*(1.0-warmth)),veil);
   if(airOn>0.5){
     vec2 air=atmosphere(z);
@@ -215,10 +215,10 @@ void main(){
   c += texture2D(tBloom, vU).rgb * (0.033+0.026*warmth+0.023*dusk);
   vec2 q = vU - 0.5; c *= 1.0 - smoothstep(0.06,0.55,dot(q,q))*0.31;
   c = aces(c * exposure * 1.18);
-  c = mix(c, c*c*(3.0-2.0*c), 0.20+0.18*warmth); /* 斜光時加深對比 */
+  c = mix(c, c*c*(3.0-2.0*c), 0.28+0.10*warmth); /* 斜光時加深對比 */
   float luma=dot(c,vec3(0.2126,0.7152,0.0722));
   c=mix(vec3(luma),c,1.02);
-  c*=mix(mix(vec3(0.96,1.00,1.05),vec3(0.90,1.02,1.09),dusk),mix(vec3(1.06,1.01,0.92),vec3(1.13,1.0,0.82),warmth),smoothstep(0.01,0.62,luma));
+  c*=mix(mix(vec3(0.985,1.00,1.02),vec3(0.90,1.02,1.09),dusk),mix(vec3(1.06,1.01,0.92),vec3(1.13,1.0,0.82),warmth),smoothstep(0.01,0.62,luma));
   c+=vec3(0.004,0.007,0.010)*(1.0-luma);
   c = mix(c * 12.92, 1.055 * pow(max(c, 0.0), vec3(1.0 / 2.4)) - 0.055, step(0.0031308, c));
   c += (fract(sin(dot(gl_FragCoord.xy + seed, vec2(12.9898, 78.233))) * 43758.5453) - 0.5) / 255.0;
@@ -314,4 +314,5 @@ void main(){
   return { render, resize, quality: q, set exposure(v) { outMat.uniforms.exposure.value = v; } };
 })();
 
-function renderFrame() { if (POST) POST.render(); else renderer.render(scene, camera); }
+/* 著色器還沒編好就先不畫 */
+function renderFrame() { if (!SHADERS.ready()) return; SITE_LIGHT.update(); POST.render(); }

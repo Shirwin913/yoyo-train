@@ -40,14 +40,38 @@ function splitBig(){
   for(const m of [...world.children]){
     if(!m.isMesh||m.isInstancedMesh||!m.visible||!m.frustumCulled||m.material.transparent||busy.has(m)||m.position.lengthSq()+m.rotation.x**2+m.rotation.y**2+m.rotation.z**2>0)continue;
     const g=m.geometry,P=g.attributes.position.array,I=g.index?g.index.array:null,n=I?I.length:P.length/3;if(n<24000)continue;g.computeBoundingSphere();
-    const ground=m.material===terrMatRef,cell=clamp(g.boundingSphere.radius/4,45,ground?220:90),cells=new Map(),v=k=>I?I[k]:k;
-    for(let t=0;t<n;t+=3){const a=v(t)*3,b=v(t+1)*3,c=v(t+2)*3,k=Math.floor((P[a]+P[b]+P[c])/3/cell)*4096+Math.floor((P[a+2]+P[b+2]+P[c+2])/3/cell);let l=cells.get(k);if(!l)cells.set(k,l=[]);l.push(v(t),v(t+1),v(t+2));}
+    /* 先數每一格有幾個三角形，再一次填好 */
+    const ground=m.material===terrMatRef,cell=clamp(g.boundingSphere.radius/4,45,ground?330:90),cells=new Map(),own=new Uint16Array(n/3),parts=[];
+    let at=NaN,l=0,e=null;
+    for(let t=0;t<n;t+=3){
+      const i=I?I[t]:t,j=I?I[t+1]:t+1,q=I?I[t+2]:t+2,a=i*3,b=j*3,c=q*3,k=Math.floor((P[a]+P[b]+P[c])/3/cell)*4096+Math.floor((P[a+2]+P[b+2]+P[c+2])/3/cell);
+      if(k!==at){at=k;l=cells.get(k);if(l===undefined){cells.set(k,l=parts.length);parts.push({n:0,top:0,list:null});}e=parts[l];}
+      own[t/3]=l;e.n+=3;if(i>e.top)e.top=i;if(j>e.top)e.top=j;if(q>e.top)e.top=q;
+    }
     if(cells.size<2)continue;m.visible=false;
-    for(const l of cells.values()){
-      const q=new THREE.BufferGeometry(),box=new THREE.Box3();q.attributes=g.attributes;q.setIndex(l);for(const i of l)box.expandByPoint(_ps.set(P[i*3],P[i*3+1],P[i*3+2]));q.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
+    for(const e of parts){e.list=new (e.top>65534?Uint32Array:Uint16Array)(e.n);e.n=0;} /* 16 位元的 65535 是 WebGL2 用來斷開圖形的記號，不能當編號，不然那個頂點四周會破洞 */
+    for(let t=0;t<n;t+=3){const e=parts[own[t/3]],to=e.list,o=e.n;to[o]=I?I[t]:t;to[o+1]=I?I[t+1]:t+1;to[o+2]=I?I[t+2]:t+2;e.n=o+3;}
+    for(const {list} of parts){
+      let x0=Infinity,y0=x0,z0=x0,x1=-x0,y1=x1,z1=x1;const q=new THREE.BufferGeometry(),box=new THREE.Box3();q.attributes=g.attributes;q.setIndex(new THREE.BufferAttribute(list,1));
+      for(let k=0;k<list.length;k++){const i=list[k]*3,x=P[i],y=P[i+1],z=P[i+2];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;}box.min.set(x0,y0,z0);box.max.set(x1,y1,z1);q.boundingSphere=box.getBoundingSphere(new THREE.Sphere());
       const o=new THREE.Mesh(q,m.material);o.castShadow=m.castShadow;o.receiveShadow=m.receiveShadow;if(m.customDepthMaterial)o.customDepthMaterial=m.customDepthMaterial;world.add(o);if(ground)LAND.push([q.boundingSphere,o]);
     }
   }
+}
+/* 道床和枕木的照片材質。ties：枕木，每一根用照片裡的一條木板；否則是碎石道床 */
+function trackMaterial(ties){
+  const mat=TM({color:0xffffff,roughness:0.95,side:ties?THREE.FrontSide:THREE.DoubleSide});
+  mat.onBeforeCompile=sh=>{PHOTO.bind(sh);
+    sh.vertexShader='varying vec3 vRail,vRailN;varying float vTie;\n'+sh.vertexShader.replace('#include <begin_vertex>','#include <begin_vertex>\nvRail=position;vRailN=objectNormal;vTie='+(ties?'fract(sin(dot(instanceMatrix[3].xz,vec2(12.99,78.23)))*437.5)':'0.')+';');
+    sh.fragmentShader='varying vec3 vRail,vRailN;varying float vTie;\nvec2 stoneHash(vec2 p){p=mod(p,419.);return fract(sin(vec2(dot(p,vec2(12.9898,78.233)),dot(p,vec2(39.346,11.135))))*4375.85);}\n'+PHOTO.GLSL+sh.fragmentShader.replace('#include <color_fragment>','#include <color_fragment>\n'+(ties?`
+  vec3 an=abs(vRailN);float e=an.y>0.5?vRail.z/0.27+0.5:an.z>0.5?vRail.y/0.2+0.5:vRail.z/0.27+0.5;vec2 tu=vec2((66.+113.8*floor(vTie*9.)+106.*clamp(e,0.02,0.98))/1024.,(an.x>0.5?vRail.y:vRail.x)*0.47+vTie*5.),tx=dFdx(tu),ty=dFdy(tu);
+  Photo f=photoAt(P_PLANK,tu,tx,ty);diffuseColor.rgb=photoTint(f,P_PLANK,diffuseColor.rgb,0.40)*(0.50+0.85*f.h);`:`
+  /* 道碴：一顆顆 6 公分上下、稜角分明的碎石緊密排在一起。每顆深淺不同、朝向不同，縫隙是暗的；遠了就淡成平均的顏色 */
+  vec2 gu=vRail.xz*17.,gi=floor(gu),gf=gu-gi,near=vec2(9.),who=vec2(0.);for(int j=-1;j<2;j++)for(int i=-1;i<2;i++){vec2 o=vec2(i,j),h=stoneHash(gi+o),r=o+0.12+0.76*h-gf;float d=max(abs(r.x*(0.75+0.5*h.y)+r.y*(h.x-0.5)),abs(r.y)*(0.85+0.3*h.x))+0.35*length(r);if(d<near.x){near=vec2(d,near.x);who=gi+o;}else if(d<near.y)near.y=d;}
+  vec2 stone=stoneHash(who+31.),wide=fwidth(gu);float seen=1.-smoothstep(0.35,1.2,max(wide.x,wide.y)),rim=smoothstep(0.0,0.36,near.y-near.x),stain=0.5+0.5*sin(vRail.x*0.83+2.*sin(vRail.z*0.31))*sin(vRail.z*0.71);
+  diffuseColor.rgb=mix(vec3(0.170,0.157,0.141),vec3(0.150,0.128,0.104),0.5*stain)*mix(0.80,(0.48+0.95*stone.x*stone.x)*mix(0.40,1.08,rim),seen)*mix(vec3(1.),vec3(1.08,0.99,0.88),stone.y);`))
+      .replace('#include <normal_fragment_maps>','#include <normal_fragment_maps>\n'+(ties?'normal=photoNormal(normal,-vViewPosition,vec2(tx.x,-tx.y),vec2(ty.x,-ty.y),f.n*0.9);':'normal=normalize(normal+(viewMatrix*vec4((stone.x-0.5)*1.3,0.,(stone.y-0.5)*1.3,0.)).xyz*seen*rim);'));};
+  mat.customProgramCacheKey=()=>'track'+ties;return mat;
 }
 /* 寫實畫質的軌道：倒角枕木、扣件與一顆顆的道碴。每 60 公尺一段，道碴只畫近處 */
 const TRACK_LOD=[],HOUSE_LOD=[];
@@ -62,15 +86,15 @@ function buildTrackHQ(){
     pos.setXYZ(i,x+0.31*y-0.17*z,0.78*y+0.23*x+0.12*z,z+0.22*y-0.15*Math.abs(x));
   }
   rock.computeVertexNormals();
-  const wood=shadeInTunnel(addDetail(TM({color:0xffffff}),OBJ_TEX,1.3,2),0.34),iron=shadeInTunnel(new STD({color:0x6a4a3a,metalness:0.55,roughness:0.65}),0.08),stone=shadeInTunnel(TM({color:0xffffff,roughness:0.95,flatShading:true}),0.34);
+  const wood=shadeInTunnel(trackMaterial(true),0.34),iron=shadeInTunnel(new STD({color:0x6a4a3a,metalness:0.55,roughness:0.65}),0.08),stone=shadeInTunnel(TM({color:0xffffff,roughness:0.95,flatShading:true}),0.34);
   const share=g=>{const q=new THREE.BufferGeometry();q.attributes=g.attributes;q.index=g.index;q.userData.shared=true;return q;};
   let k=0;for(let q=0;q<n;q++){
     const s0=q*SEGL,s1=Math.min(L,s0+SEGL),k0=k;while(k<total&&k*step<s1)k++;const m=k-k0,ms=Math.floor((s1-s0)*per);sampleTrack((s0+s1)/2,S1);
     const ball=new THREE.Sphere(S1.p.clone(),SEGL*0.62+3),a=new THREE.InstancedMesh(share(slp),wood,m),b=new THREE.InstancedMesh(share(clip),iron,m*2),r=new THREE.InstancedMesh(share(rock),stone,ms);
     for(let i=0;i<m;i++){sampleTrack((k0+i)*step,S1);const j=(Math.random()-0.5)*0.02;dummy.scale.set(1,1,1);dummy.position.set(S1.p.x,S1.p.y-0.04,S1.p.z);dummy.lookAt(S1.p.x+S1.t.x,S1.p.y-0.04+S1.t.y,S1.p.z+S1.t.z);dummy.rotateY(j);dummy.updateMatrix();a.setMatrixAt(i,dummy.matrix);
-      const v=0.8+Math.random()*0.4;a.setColorAt(i,c.setRGB(0.40*v,0.31*v,0.25*v));for(const o of [-0.76,0.76]){dummy.position.set(S1.p.x-S1.t.z*o,S1.p.y+0.068,S1.p.z+S1.t.x*o);dummy.updateMatrix();b.setMatrixAt(i*2+(o>0?1:0),dummy.matrix);}}
+      const v=0.8+Math.random()*0.4;a.setColorAt(i,c.setRGB(0.42*v,0.365*v,0.32*v));for(const o of [-0.76,0.76]){dummy.position.set(S1.p.x-S1.t.z*o,S1.p.y+0.068,S1.p.z+S1.t.x*o);dummy.updateMatrix();b.setMatrixAt(i*2+(o>0?1:0),dummy.matrix);}}
     for(let i=0;i<ms;i++){sampleTrack(s0+Math.random()*(s1-s0),S1);const o=(Math.random()-0.5)*6.38,e=Math.abs(o),horizontal=Math.hypot(S1.t.x,S1.t.z)||1;
-      dummy.position.set(S1.p.x-S1.t.z*o/horizontal,S1.p.y-0.085-Math.max(0,e-2.3)*0.9,S1.p.z+S1.t.x*o/horizontal);dummy.rotation.set(Math.random()*6,Math.random()*6,0);const w=0.034+Math.random()*0.047;dummy.scale.set(w*1.2,w*0.8,w);dummy.updateMatrix();r.setMatrixAt(i,dummy.matrix);const v=0.25+Math.random()*0.19;r.setColorAt(i,c.setRGB(v,v*0.93,v*0.86));}
+      dummy.position.set(S1.p.x-S1.t.z*o/horizontal,S1.p.y-0.095-Math.max(0,e-2.3)*0.9,S1.p.z+S1.t.x*o/horizontal);dummy.rotation.set(Math.random()*6,Math.random()*6,0);const w=0.026+Math.random()*0.034;dummy.scale.set(w*1.2,w*0.8,w);dummy.updateMatrix();r.setMatrixAt(i,dummy.matrix);const v=0.33+Math.random()*0.20;r.setColorAt(i,c.setRGB(v,v*0.965,v*0.92));}
     for(const x of [a,b,r]){if(!x.count)continue; /* 最後一段可能短到放不下一根枕木，空的模型會讓繪圖出錯 */
       x.geometry.boundingSphere=ball;x.frustumCulled=x.receiveShadow=true;world.add(x);}TRACK_LOD.push([ball.center,r,70],[ball.center,b,45]);}
 }

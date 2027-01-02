@@ -265,7 +265,9 @@ function portalGround(p, g, reach) {
     const q = Math.max(0, groundCell(x, z)); gone.push(out); keepN.push(out ? 1 : 1 - e, G.n[q * 3], G.n[q * 3 + 1], G.n[q * 3 + 2]); pos.push(x, y, z);
     land.push(bio, mtn, G.flow[q], u > 0 ? 0 : W); col.push(tn, riv, fr, u > -0.5 ? 0 : W * (k < 8.2 ? 1 : 0.5));
   }
-  const idx = []; for (let r = 0; r + 1 < U.length; r++) for (let c = 0; c + 1 < w; c++) { const a = r * w + c, b = a + 1, d = a + w, e = d + 1; if (gone[a] && gone[b] && gone[d] && gone[e]) continue; if (U[r] < 0 && U[r + 1] > 0 && Math.max(Math.abs(X[c]), Math.abs(X[c + 1])) < 8.3) continue; if (g > 0) idx.push(a, b, d, b, e, d); else idx.push(a, d, b, b, d, e); }
+  /* 四個角都在外面的格子，中間可能還是有一角伸進挖掉的範圍，漏掉就會在陡坡上露出破洞 */
+  const inside = (a, b, d, e) => { for (let i = 0; i <= 4; i++) for (let j = 0; j <= 4; j++) { const s = i / 4, t = j / 4, at = k => lerp(lerp(pos[a * 3 + k], pos[b * 3 + k], s), lerp(pos[d * 3 + k], pos[e * 3 + k], s), t); if (recut(at(0), at(2))) return true; } return false; };
+  const idx = []; for (let r = 0; r + 1 < U.length; r++) for (let c = 0; c + 1 < w; c++) { const a = r * w + c, b = a + 1, d = a + w, e = d + 1; if (gone[a] && gone[b] && gone[d] && gone[e] && !inside(a, b, d, e)) continue; if (U[r] < 0 && U[r + 1] > 0 && Math.max(Math.abs(X[c]), Math.abs(X[c + 1])) < 8.3) continue; if (g > 0) idx.push(a, b, d, b, e, d); else idx.push(a, d, b, b, d, e); }
   const geo = new THREE.BufferGeometry(); geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); geo.setIndex(idx); geo.computeVertexNormals();
   const n = geo.attributes.normal, C = new Float32Array(pos.length);
   for (let i = 0; i < n.count; i++) {
@@ -274,20 +276,46 @@ function portalGround(p, g, reach) {
     terrColor(bio > 0.02 ? y : Math.min(y, 62), bio > 0.02 ? _v3g.y : 1, col[i * 4 + 3], clamp((t - 0.3) * 2.2, 0, 1), bio, col[i * 4 + 1], cc, land[i * 4 + 1], col[i * 4 + 2], col[i * 4]); C.set(cc.map(v => v * 0.98), i * 3);
   }
   geo.setAttribute('color', new THREE.BufferAttribute(C, 3)); geo.setAttribute('aLand', new THREE.Float32BufferAttribute(land, 4)); geo.computeBoundingSphere();
-  const mesh = new THREE.Mesh(geo, terrMatRef); mesh.receiveShadow = true; world.add(mesh);
+  const mesh = new THREE.Mesh(geo, terrMatRef); mesh.receiveShadow = true; world.add(mesh); return [pos, idx];
+}
+/* 粗網格和細網格在陡坡上高低差很多，接縫會露出天空；沿著挖掉的邊界補一圈岩面 */
+function sealCut(sheets) {
+  const G = GROUND, w = G.seg + 1, cell = 4, near = new Map(), P = [], N = [], C = [], A = [], key = (i, j) => i * 4096 + j;
+  for (const [p, idx] of sheets) for (let t = 0; t < idx.length; t += 3) {
+    const a = idx[t] * 3, b = idx[t + 1] * 3, c = idx[t + 2] * 3, lo = k => Math.floor(Math.min(p[a + k], p[b + k], p[c + k]) / cell), hi = k => Math.floor(Math.max(p[a + k], p[b + k], p[c + k]) / cell);
+    for (let i = lo(0); i <= hi(0); i++) for (let j = lo(2); j <= hi(2); j++) { const k = key(i, j); if (!near.has(k)) near.set(k, []); near.get(k).push([p, a, b, c]); }
+  }
+  const sheetY = (x, z) => { let best = null; for (const [p, a, b, c] of near.get(key(Math.floor(x / cell), Math.floor(z / cell))) || []) { const ex = p[a] - p[c], ez = p[a + 2] - p[c + 2], fx = p[b] - p[c], fz = p[b + 2] - p[c + 2], d = fz * ex - fx * ez; if (Math.abs(d) < 1e-9) continue; const u = (fz * (x - p[c]) - fx * (z - p[c + 2])) / d, v = (ex * (z - p[c + 2]) - ez * (x - p[c])) / d; if (u < -1e-3 || v < -1e-3 || u + v > 1.001) continue; const y = u * p[a + 1] + v * p[b + 1] + (1 - u - v) * p[c + 1]; if (best === null || y > best) best = y; } return best; };
+  /* a、b 是邊的兩端，o 是挖掉那一側的另一個角 */
+  const wall = (a, b, o) => {
+    const v = (q, k) => G.y[q * 3 + k], dx = v(b, 0) - v(a, 0), dz = v(b, 2) - v(a, 2), l = Math.hypot(dx, dz), side = Math.sign(-dz * (v(o, 0) - v(a, 0)) + dx * (v(o, 2) - v(a, 2))), at = [0, 1, 2, 3, 4].map(i => { const x = v(a, 0) + dx * i / 4, z = v(a, 2) + dz * i / 4, y = lerp(v(a, 1), v(b, 1), i / 4), s = sheetY(x, z); return [x, y, z, s === null ? y : s]; });
+    for (let i = 0; i < 4; i++) {
+      const p = at[i], q = at[i + 1], drop = p[1] - p[3] + q[1] - q[3]; if (Math.max(Math.abs(p[1] - p[3]), Math.abs(q[1] - q[3])) < 0.05) continue; const s = side * Math.sign(drop), nx = -dz / l * s, nz = dx / l * s, K = [[p[0], p[1], p[2]], [q[0], q[1], q[2]], [q[0], q[3], q[2]], [p[0], p[3], p[2]]];
+      for (const k of side > 0 ? [0, 1, 2, 0, 2, 3] : [0, 2, 1, 0, 3, 2]) { const m = k === 0 || k === 3 ? a : b; P.push(...K[k]); N.push(nx, 0.25, nz); for (let c = 0; c < 3; c++) C.push(G.col[m * 3 + c]); for (let c = 0; c < 4; c++) A.push(G.land[m * 4 + c]); }
+    }
+  };
+  for (let j = 1; j < G.seg; j++) for (let i = 1; i < G.seg; i++) {
+    const q = j * w + i, c = G.cut; if (!(c[q] || c[q + 1] || c[q + w])) continue; const low = c[q] && c[q + 1] && c[q + w], up = k => c[k + w + 1] && c[k + w] && c[k + 1];
+    for (const [a, b, mine, his, o, p] of [[q + w, q + 1, low, up(q), q, q + w + 1], [q, q + 1, low, up(q - w), q + w, q - w + 1], [q, q + w, low, up(q - 1), q + 1, q - 1 + w]]) if (!mine !== !his) wall(a, b, mine ? o : p);
+  }
+  if (!P.length) return; const g = rawGeo(P, N); g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('aLand', new THREE.Float32BufferAttribute(A, 4)); const m = new THREE.Mesh(g, terrMatRef); m.receiveShadow = true; world.add(m);
+}
+/* 鋪洞口的地面。要等小鎮、圓環和山路都整好地再鋪，邊緣才接得上 */
+function layPortals(segs) {
+  const sheets = []; for (const [a, b] of segs) { const pa = a + 2, pb = b - 2, half = Math.min(25, (pb - pa) / 2); sheets.push(portalGround(pa, 1, half), portalGround(pb, -1, half)); }
+  sealCut(sheets);
 }
 /* 重鋪範圍裡的坡度改用真正的地面重算，草和樹才知道哪裡能長 */
 function refreshCutNormals(list) {
-  for (const i of list) { const x = GROUND.y[i * 3], z = GROUND.y[i * 3 + 2], e = 1.6, a = terrainH(x - e, z) - terrainH(x + e, z), b = terrainH(x, z - e) - terrainH(x, z + e); _v3g.set(a, 2 * e, b).normalize(); GROUND.n[i * 3] = _v3g.x; GROUND.n[i * 3 + 1] = _v3g.y; GROUND.n[i * 3 + 2] = _v3g.z; }
+  for (const i of list) { const x = GROUND.y[i * 3], z = GROUND.y[i * 3 + 2], e = 1.6, a = terrainH(x - e, z) - terrainH(x + e, z), b = terrainH(x, z - e) - terrainH(x, z + e); _v3g.set(a, 2 * e, b).normalize(); GROUND.n[i * 3] = _v3g.x; GROUND.n[i * 3 + 1] = _v3g.y; GROUND.n[i * 3 + 2] = _v3g.z; } GROUND.mesh.geometry.attributes.normal.needsUpdate = true;
 }
 
 function buildTunnels(segs) {
   const rnd = mulberry32(seed ^ 0x51a7), names = TUNNEL_NAMES.slice().sort(() => rnd() - 0.5);
   segs.forEach(([a, b], k) => {
-    const pa = a + 2, pb = b - 2, len = pb - pa, sa = pa / Ns * L, sb = pb / Ns * L, zone = zoneArr[((Math.round((pa + pb) / 2) % Ns) + Ns) % Ns], style = zone === 4 ? 2 : rnd() < 0.36 ? 1 : 0, name = names[k % names.length] + '隧道';
+    const pa = a + 2, pb = b - 2, sa = pa / Ns * L, sb = pb / Ns * L, zone = zoneArr[((Math.round((pa + pb) / 2) % Ns) + Ns) % Ns], style = zone === 4 ? 2 : rnd() < 0.36 ? 1 : 0, name = names[k % names.length] + '隧道';
     const p = frameAt(sa, 0), q = frameAt(sb, 0), P = new THREE.Vector3(p.x, p.y + 3, p.z), Q = new THREE.Vector3(q.x, q.y + 3, q.z), mid = P.clone().add(Q).multiplyScalar(0.5);
     tunnels.push({ s0: sa, s1: sb, name, ends: [{ p: P, d: new THREE.Vector3(p.tx, 0, p.tz) }, { p: Q, d: new THREE.Vector3(-q.tx, 0, -q.tz) }], at: new THREE.Vector4(mid.x, mid.y, mid.z, P.distanceTo(Q) / 2 + 12) });
-    const half = Math.min(25, len / 2); portalGround(pa, 1, half); portalGround(pb, -1, half);
     portalHouse(sa, 1, style, zone, name, rnd); portalHouse(sb, -1, style, zone, name, rnd); boreLining(a, b, style, rnd);
   });
   updTunnels();

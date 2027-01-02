@@ -10,6 +10,8 @@ if (!renderer.capabilities.isWebGL2 || !renderer.getContext().getExtension('EXT_
 let FINE = true;
 
 {
+/* 天空映在物體上的柔光：真的天空雖然藍，眼睛會把它看成接近白色。夜裡維持原來的冷色 */
+THREE.ShaderChunk.envmap_physical_pars_fragment=THREE.ShaderChunk.envmap_physical_pars_fragment.replace('return PI * envMapColor.rgb * envMapIntensity;','float skyL = dot(envMapColor.rgb, vec3(0.3, 0.6, 0.1)); return PI * mix(envMapColor.rgb, vec3(1.02, 1.0, 0.98) * skyL, 0.60 * smoothstep(0.03, 0.25, skyL)) * envMapIntensity;');
   const chunk = THREE.ShaderChunk;
 
   /* 程式裡的顏色都是用螢幕色（sRGB）挑的，先轉成線性再算光，明暗才會自然 */
@@ -161,17 +163,17 @@ function crispTexture(canvas,cut){
   const W=canvas.width,H=canvas.height,limit=cut*255;
   let src=canvas.data||new Uint8Array(canvas.getContext('2d').getImageData(0,0,W,H).data.buffer),w=W,h=H;
   let R=0,G=0,B=0,A=0,solid=0;
-  for(let i=0;i<src.length;i+=4){const a=src[i+3];R+=src[i]*a;G+=src[i+1]*a;B+=src[i+2]*a;A+=a;if(a>limit)solid++;}
+  for(let i=0;i<src.length;i+=4){const a=src[i+3];if(!a)continue;R+=src[i]*a;G+=src[i+1]*a;B+=src[i+2]*a;A+=a;if(a>limit)solid++;}
   R/=A;G/=A;B/=A;solid/=W*H;
   for(let i=0;i<src.length;i+=4)if(!src[i+3]){src[i]=R;src[i+1]=G;src[i+2]=B;} /* 透明處填平均色，邊緣才不會發黑 */
   const mipmaps=[{data:src,width:w,height:h}];
   while(w>1||h>1){
     const n=Math.max(1,w>>1),m=Math.max(1,h>>1),dx=w>1?4:0,dy=h>1?w*4:0,out=new Uint8Array(n*m*4),count=new Uint32Array(256);
-    for(let y=0;y<m;y++)for(let x=0;x<n;x++){
-      const p=y*2*w*4+x*8,o=(y*n+x)*4,q=[p,p+dx,p+dy,p+dy+dx];
-      let r=0,g=0,b=0,a=0;
-      for(const k of q){const v=src[k+3];r+=src[k]*v;g+=src[k+1]*v;b+=src[k+2]*v;a+=v;}
-      out[o]=a?r/a:R;out[o+1]=a?g/a:G;out[o+2]=a?b/a:B;out[o+3]=a/4;count[out[o+3]]++;
+    for(let y=0,o=0;y<m;y++)for(let x=0,p=y*2*w*4;x<n;x++,o+=4,p+=8){
+      const q=p+dx,u=p+dy,v=u+dx,i=src[p+3],j=src[q+3],k=src[u+3],l=src[v+3],a=i+j+k+l;
+      if(a){out[o]=(src[p]*i+src[q]*j+src[u]*k+src[v]*l)/a;out[o+1]=(src[p+1]*i+src[q+1]*j+src[u+1]*k+src[v+1]*l)/a;out[o+2]=(src[p+2]*i+src[q+2]*j+src[u+2]*k+src[v+2]*l)/a;}
+      else{out[o]=R;out[o+1]=G;out[o+2]=B;}
+      out[o+3]=a/4;count[out[o+3]]++;
     }
     let need=solid*n*m,t=255;
     while(t>1&&(need-=count[t])>0)t--;

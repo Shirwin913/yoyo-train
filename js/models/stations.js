@@ -5,7 +5,8 @@
 function buildStation(st,rand,addHouse,slopeOk,steel){
   const sc=st.sc,list=[];stationSize(st);
   /* people */
-  const np=3+Math.floor(rand()*5);for(let k=0;k<np;k++){const [E0,E1]=st.roof,q=(rand()-0.5)*(E0+E1-4)+(E1-E0)/2,o=3.4+rand()*2.4;const f=frameAt(sc+q,o);const ry=f.hd+Math.PI/2+(rand()-0.5)*1.2;standFolk(f.x,f.y+1.07,f.z,ry,rand,{roof:true});}
+  const np=3+Math.floor(rand()*5);for(let k=0;k<np;k++){const [E0,E1]=st.roof,q=(rand()-0.5)*(E0+E1-4)+(E1-E0)/2,o=3.4+rand()*2.4;const f=frameAt(sc+q,o);const ry=f.hd+Math.PI/2+(rand()-0.5)*1.2;standFolk(f.x,f.y+1.07,f.z,ry,rand,{roof:true,uniform:k===0});}
+
   /* 站房前的平台比較寬，多一些等車的人 */
   {const r=mulberry32(Math.round(sc*7)^seed^0x3a1),n=3+Math.round((st.half[0]+st.half[1])/8);for(let k=0;k<n;k++){const f=frameAt(sc+lerp(-st.half[0]+2,st.half[1]-2,r()),3.5+r()*5.6);standFolk(f.x,f.y+1.07,f.z,f.hd+Math.PI/2+(r()-0.5)*2.4,r);}}
   /* signal */

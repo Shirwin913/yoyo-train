@@ -113,10 +113,10 @@ const nearFoliage=[];
 // 建圖時把每棵樹的冠幅投到地表，用來估計林下還能接收到多少天空漫射光。
 // 使用固定的世界座標，日光陰影仍由每幀的陰影圖決定。
 const canopy=(()=>{
-  const size=2048,extent=3200;
-  const density=new Uint8Array(160*160);
+  const size=2048,extent=4800,wide=extent/20; /* 樹冠的密度 20 公尺一格 */
+  const density=new Uint8Array(wide*wide);
   const crowns=new Map();
-  const cell=(x,z)=>Math.floor(x/20+80)+160*Math.floor(z/20+80);
+  const cell=(x,z)=>Math.floor(x/20+wide/2)+wide*Math.floor(z/20+wide/2);
   const c=document.createElement('canvas');c.width=c.height=size;
   const g=c.getContext('2d'),tex=new THREE.CanvasTexture(c);
   tex.flipY=false;
@@ -178,7 +178,8 @@ const canopy=(()=>{
             reflectedLight.directDiffuse*=mix(1.,0.21+0.79*clearing,smoothstep(75.,148.,away));`);
         sh.fragmentShader=sh.fragmentShader.replace('#include <roughnessmap_fragment>',`#include <roughnessmap_fragment>
           float litter=smoothstep(0.92,0.45,texture2D(canopyMap,canopyUV).r+0.5*(mid-0.6))*(1.-slope);
-          diffuseColor.rgb=mix(diffuseColor.rgb,vec3(0.092,0.062,0.036)*(0.35+1.15*v),litter*0.72);`);
+          if(litter>0.01){vec3 fallen=vec3(0.092,0.062,0.036)*(0.35+1.15*v);if(snug>0.){Photo f=photoFree(P_LEAVES,vTpP.xz*0.34,px.xz*0.34,py.xz*0.34,mid);float much=mix(litter,smoothstep(0.2,0.8,litter+0.5*(f.h-0.5)),snug);fallen=mix(fallen,photoTint(f,P_LEAVES,vec3(0.105,0.071,0.036),0.45)*(0.6+0.8*f.h),snug);landN=normalize(mix(landN,normalize(tn+vec3(f.n.x,0.,-f.n.y)*1.1),much*snug));litter=much;}
+          diffuseColor.rgb=mix(diffuseColor.rgb,fallen,litter*0.88);}`);
       };
     }
     mat.customProgramCacheKey=()=>key+'_canopy';
@@ -189,7 +190,7 @@ const canopy=(()=>{
     for(let s=6;s<length+6;s+=12){
       const i=cell(x+dx*s,z+dz*s);
       for(let a=-1;a<=1;a++)for(let b=-1;b<=1;b++){
-        const list=crowns.get(i+a+160*b);
+        const list=crowns.get(i+a+wide*b);
         if(!list)continue;
         for(const [px,pz,top,radius] of list){
           const along=(px-x)*dx+(pz-z)*dz;

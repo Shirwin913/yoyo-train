@@ -67,7 +67,7 @@ void main(){
   function peek() { if (look.wait && gl.getQueryParameter(look.q, gl.QUERY_RESULT_AVAILABLE)) { look.seen = !!gl.getQueryParameter(look.q, gl.QUERY_RESULT); look.wait = false; } return look.seen; }
 
   /* 地形改過之後，重新量這些格點的水深 */
-  function sound(cells) { const dep = mesh.geometry.attributes.aDepth; for (const i of cells) dep.array[i] = waterY - ground.getY(i); }
+  function sound(cells) { const dep = mesh.geometry.attributes.aDepth; for (const i of cells) dep.array[i] = waterY - ground.getY(i); dep.needsUpdate = true; }
 
   /* 700 公尺內看得到水面才需要算倒影 */
   const inView = () => tiles.some(b => b.distanceToPoint(camera.position) < 700 && VIEW.intersectsBox(b));

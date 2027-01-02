@@ -3,8 +3,10 @@
 'use strict';
 
 /* half 是路面的一半寬；near 是依位置分格的取樣點 [x, z, 山壁能到的高度, 半寬, …]；forks 是接在別條路中間的圓環 */
-const PASS = { half: 3.6, cell: 16, reach: 22, list: [], forks: [], near: new Map() };
-function resetPasses() { PASS.list.length = PASS.forks.length = 0; PASS.near.clear(); }
+const PASS = { half: 4.7, cell: 16, reach: 22, list: [], forks: [], homes: [], near: new Map() };
+/* homes 是城外的房子 [x, y, z]，路要繞開它們 */
+const byHome = (x, z, m) => PASS.homes.some(p => Math.abs(p[0] - x) < m && Math.hypot(p[0] - x, p[2] - z) < m);
+function resetPasses() { PASS.list.length = PASS.forks.length = PASS.homes.length = 0; PASS.near.clear(); }
 const passKey = (i, j) => (i + 500) * 1000 + j + 500, passNear = (x, z) => PASS.near.get(passKey(Math.floor(x / PASS.cell), Math.floor(z / PASS.cell)));
 /* 山壁挖開以後，地面最高能到哪裡：路面旁邊一小段平的，再往兩旁以陡坡升上去 */
 function passCut(x, z) {
@@ -16,29 +18,46 @@ function markCut(x, z, y, w) { const C = PASS.cell, R = PASS.reach + 2; for (let
 /* ---------- 找路線 ---------- */
 /* 走到每一格時記住方向和路面的高度，所以會自己繞出髮夾彎，也知道哪裡要挖、哪裡要墊高。
    starts、goals 是 [{p: [x, z], d: 前進的方向, y: 路面高度, c: 額外的代價}]，steep 是能爬的坡度，
-   sore 是上次兩段路擠在一起的地方 */
+   sore 是上次兩段路擠在一起的地方，memo 記住同一段路上次看過的地面，換個坡度再找就不必重看 */
 const PASS_TURN = [[1, 0], [1, 1], [0, 1], [-1, 1], [-1, 0], [-1, -1], [0, -1], [1, -1]], PASS_BINS = 19;
-function findPass(starts, goals, steep, most, sore) {
+/* 代價最小的先拿出來。pop() 之後 cost 和 item 是剛拿出來的那一個 */
+class Queue {
+  constructor() { this.n = 0; this.cost = 0; this.item = 0; this.F = new Float64Array(4096); this.S = new Int32Array(4096); }
+  push(f, s) {
+    if (this.n === this.F.length) { const F = new Float64Array(this.n * 2), S = new Int32Array(this.n * 2); F.set(this.F); S.set(this.S); this.F = F; this.S = S; }
+    const { F, S } = this; let i = this.n++; while (i > 0) { const p = (i - 1) >> 1; if (F[p] <= f) break; F[i] = F[p]; S[i] = S[p]; i = p; } F[i] = f; S[i] = s;
+  }
+  pop() {
+    const { F, S } = this, n = --this.n, f = F[n], s = S[n]; this.cost = F[0]; this.item = S[0]; if (!n) return;
+    let i = 0; for (;;) { const a = 2 * i + 1, b = a + 1; let m = i, v = f; if (a < n && F[a] < v) { m = a; v = F[a]; } if (b < n && F[b] < v) m = b; if (m === i) break; F[i] = F[m]; S[i] = S[m]; i = m; } F[i] = f; S[i] = s;
+  }
+}
+function findPass(starts, goals, steep, most, sore, memo) {
   if (!starts.length || !goals.length) return null; const C = WAY.cell, side = (e, f) => [...starts, ...goals].reduce((a, s) => f(a, s.p[e]), starts[0].p[e]), x0 = side(0, Math.min) - 230, z0 = side(1, Math.min) - 230, W = Math.ceil((side(0, Math.max) + 230 - x0) / C), H = Math.ceil((side(1, Math.max) + 230 - z0) / C), S = W * H * 8 * PASS_BINS;
-  const best = new Float32Array(S).fill(1e9), from = new Int32Array(S).fill(-1), lift = new Float32Array(S), g = new Float32Array(W * H), c = new Float32Array(W * H).fill(-1), left = new Float32Array(W * H).fill(-1), heap = [], aim = new Map();
+  const best = new Float32Array(S).fill(1e9), from = new Int32Array(S), lift = new Float32Array(S), heap = new Queue(), aim = new Map(), seen = memo.sore === sore.length;
+  if (!seen) { Object.assign(memo, { sore: sore.length, g: new Float32Array(W * H), c: new Float32Array(W * H).fill(-1), left: new Float64Array(W * H).fill(Infinity), home: new Uint8Array(W * H) }); for (const p of PASS.homes) { const i = (p[0] - x0) / C - 0.5, j = (p[2] - z0) / C - 0.5, r = 13 / C; for (let v = Math.max(0, Math.ceil(j - r)); v <= Math.min(H - 1, j + r); v++) for (let u = Math.max(0, Math.ceil(i - r)); u <= Math.min(W - 1, i + r); u++) if (Math.hypot(u - i, v - j) < r) memo.home[v * W + u] = 1; } }
+  const { g, c, left, home } = memo;
   const xz = k => [x0 + (k % W + 0.5) * C, z0 + (Math.floor(k / W) + 0.5) * C], cellAt = ([x, z]) => Math.floor((z - z0) / C) * W + Math.floor((x - x0) / C);
-  const look = k => { if (c[k] >= 0) return c[k]; const [x, z] = xz(k), y = g[k] = groundY(x, z), q = groundCell(x, z), s = groundSteep(x, z); return c[k] = q >= 0 && Math.hypot(x, z) < 1250 && !GROUND.cut[q] && GROUND.riv[q] < 0.5 && y > waterY + 2 && s < 0.85 && (trackDist(x, z) > 27 || overTunnel(x, z, y)) && !onRoad(x, z, 9) && !onWest(x, z, 7) && !onStation(x, z, 8) && !crowded(x, z, 8) ? 1 + s * 3 + Math.max(0, s - 0.4) * 9 + sore.reduce((a, p) => a + 2.5 * smooth(42, 14, Math.hypot(p[0] - x, p[1] - z)), 0) : 0; };
-  const far = k => { if (left[k] >= 0) return left[k]; const [x, z] = xz(k); let d = 1e9; for (const q of goals) d = Math.min(d, Math.hypot(q.p[0] - x, q.p[1] - z)); return left[k] = Math.max(0, d - C); };
-  const push = (f, s) => { heap.push([f, s]); let i = heap.length - 1; while (i > 0) { const p = (i - 1) >> 1; if (heap[p][0] <= heap[i][0]) break; [heap[p], heap[i]] = [heap[i], heap[p]]; i = p; } };
-  const pop = () => { const t = heap[0], e = heap.pop(); if (heap.length) { heap[0] = e; let i = 0; for (;;) { let m = i; for (const q of [2 * i + 1, 2 * i + 2]) if (q < heap.length && heap[q][0] < heap[m][0]) m = q; if (m === i) break; [heap[m], heap[i]] = [heap[i], heap[m]]; i = m; } } return t; };
-  const enter = (k, dir, y, v, prev) => { const gap = y - g[k]; if (Math.abs(gap) > 13.4) return; const s = (k * 8 + dir) * PASS_BINS + Math.round(gap / 1.5) + 9; if (v < best[s] - 1e-3) { best[s] = v; from[s] = prev; lift[s] = y; push(v + far(k), s); } };
+  const look = k => { if (c[k] >= 0) return c[k]; if (home[k]) return c[k] = 0; const [x, z] = xz(k), y = g[k] = groundY(x, z), q = groundCell(x, z), s = groundSteep(x, z); return c[k] = q >= 0 && Math.hypot(x, z) < 1870 && !GROUND.cut[q] && GROUND.riv[q] < 0.5 && y > waterY + 2 && s < 0.85 && (trackDist(x, z) > 28 || overTunnel(x, z, y)) && !onRoad(x, z, 9) && !onWest(x, z, 7) && !onStation(x, z, 8) && !crowded(x, z, 8) ? 1 + s * 3 + Math.max(0, s - 0.4) * 9 + sore.reduce((a, p) => a + 2.5 * smooth(42, 14, Math.hypot(p[0] - x, p[1] - z)), 0) : 0; };
+  const enter = (k, dir, y, v, prev) => { const gap = y - g[k]; if (Math.abs(gap) > 13.4) return; const s = (k * 8 + dir) * PASS_BINS + Math.round(gap / 1.5) + 9; if (v < best[s] - 1e-3) { best[s] = v; from[s] = prev; lift[s] = y; heap.push(v + left[k], s); } };
   const along = (dir, d) => (PASS_TURN[dir][0] * d[0] + PASS_TURN[dir][1] * d[1]) / Math.hypot(...PASS_TURN[dir]), first = new Map();
-  for (const s of [...starts, ...goals]) { const k = cellAt(s.p); if (!look(k)) c[k] = 1.5; } /* 兩端的位置已經檢查過 */
-  for (const s of starts) { const k = cellAt(s.p); first.set(k, s); for (let dir = 0; dir < 8; dir++) if (along(dir, s.d) > 0.75) enter(k, dir, s.y, s.c || 0, -1); }
+  for (const s of [...starts, ...goals]) { const k = cellAt(s.p); if (!look(k)) { c[k] = 1.5; g[k] = groundY(...xz(k)); } } /* 兩端的位置已經檢查過 */
   for (const s of goals) { const k = cellAt(s.p); (aim.get(k) || aim.set(k, []).get(k)).push(s); }
+  /* 先不管方向和高低，從終點往回算每一格至少還要多少代價；真正找的時候照著它走，走不通也馬上知道 */
+  if (!seen) for (const [k, l] of aim) heap.push(left[k] = Math.min(...l.map(q => q.c)), k);
+  while (heap.n) {
+    heap.pop(); const d = heap.cost, k = heap.item; if (d > left[k]) continue; const i = k % W, j = Math.floor(k / W);
+    for (const [a, e] of PASS_TURN) { const u = i + a, v = j + e, m = v * W + u; if (u < 0 || v < 0 || u >= W || v >= H || !look(m) || a && e && (!look(j * W + u) || !look(v * W + i))) continue; const n = d + C * (a && e ? Math.SQRT2 : 1) * (c[k] + c[m]) / 2; if (n < left[m] && n < most) heap.push(left[m] = n, m); }
+  }
+  for (const s of starts) { const k = cellAt(s.p); if (left[k] === Infinity) continue; first.set(k, s); for (let dir = 0; dir < 8; dir++) if (along(dir, s.d) > 0.75) enter(k, dir, s.y, s.c || 0, -1); }
   let win = null, end = -1, limit = most;
-  while (heap.length) {
-    const [f, s] = pop(); if (f >= limit) break; const b = Math.floor(s / PASS_BINS), k = b >> 3, dir = b & 7, y = lift[s], d = best[s]; if (f > d + far(k) + 2e-3) continue;
-    for (const q of aim.get(k) || []) if (Math.abs(y - q.y) < 2.2 && along(dir, q.d) > 0.6 && d + q.c < limit) { limit = d + q.c; win = q; end = s; }
+  while (heap.n) {
+    heap.pop(); const f = heap.cost, s = heap.item; if (f >= limit) break; const b = Math.floor(s / PASS_BINS), k = b >> 3, dir = b & 7, y = lift[s], d = best[s]; if (f > d + left[k] + 2e-3) continue;
+    const here = aim.get(k); if (here) for (const q of here) if (Math.abs(y - q.y) < 2.2 && along(dir, q.d) > 0.6 && d + q.c < limit) { limit = d + q.c; win = q; end = s; }
     const i = k % W, j = Math.floor(k / W);
-    for (const t of [-1, 0, 1]) {
-      const n = (dir + t) & 7, [a, e] = PASS_TURN[n], u = i + a, v = j + e, m = v * W + u; if (u < 1 || v < 1 || u >= W - 1 || v >= H - 1 || !look(m) || a && e && (!look(j * W + u) || !look(v * W + i))) continue;
-      const len = C * Math.hypot(a, e); for (const r of [-1, -0.5, 0, 0.5, 1]) { const Y = y + r * steep * len, gap = Y - g[m]; enter(m, n, Y, d + len * ((c[k] + c[m]) / 2 + 0.7 * (gap / (gap > 0 ? 4.5 : 3.2)) ** 2 + 0.35 * r * r) + (t ? 6 : 0), s); }
+    for (let t = -1; t < 2; t++) {
+      const n = (dir + t) & 7, a = PASS_TURN[n][0], e = PASS_TURN[n][1], u = i + a, v = j + e, m = v * W + u; if (u < 1 || v < 1 || u >= W - 1 || v >= H - 1 || !look(m) || a && e && (!look(j * W + u) || !look(v * W + i))) continue;
+      const len = C * (a && e ? Math.SQRT2 : 1), rough = (c[k] + c[m]) / 2; for (let r = -1; r <= 1; r += 0.5) { const Y = y + r * steep * len, gap = Y - g[m], dig = gap / (gap > 0 ? 4.5 : 3.2); enter(m, n, Y, d + len * (rough + 0.7 * (dig * dig) + 0.35 * r * r) + (t ? 6 : 0), s); }
     }
   }
   if (!win) return null; const pts = []; for (let s = end; s >= 0; s = from[s]) pts.push([...xz(Math.floor(s / PASS_BINS) >> 3), lift[s]]);
@@ -52,16 +71,16 @@ const discTop = n => n.top || ((x, z) => landY(x, z) + (n.town ? 0.095 : 0.045))
 function tracePass(way, steep, sore) {
   const A = way.start.n, B = way.goal.n, ta = discTop(A), tb = discTop(B), raw = [[A.x, A.z, ta(A.x, A.z)], [...way.start.p, way.pts[0][2]], ...way.pts.slice(1, -1), [...way.goal.p, way.pts[way.pts.length - 1][2]], [B.x, B.z, tb(B.x, B.z)]], P = [raw[0].slice()];
   for (let i = 1; i < raw.length; i++) { const a = raw[i - 1], b = raw[i], n = Math.max(1, Math.round(Math.hypot(b[0] - a[0], b[1] - a[1]) / 5)); for (let k = 1; k <= n; k++) P.push(a.map((v, e) => lerp(v, b[e], k / n))); }
-  const free = (x, z) => groundY(x, z) > waterY + 1.6 && !crowded(x, z, 5) && !onRoad(x, z, 2) && !onWest(x, z, 4) && (trackDist(x, z) > 20 || overTunnel(x, z, groundY(x, z))), N = P.length - 1, h0 = Math.ceil((A.r + 7) / 5), h1 = Math.ceil((B.r + 7) / 5);
+  const free = (x, z) => groundY(x, z) > waterY + 1.6 && !crowded(x, z, 5) && !byHome(x, z, 10.5) && !onRoad(x, z, 2) && !onWest(x, z, 4) && (trackDist(x, z) > 20 || overTunnel(x, z, groundY(x, z))), N = P.length - 1, h0 = Math.ceil((A.r + 7) / 5), h1 = Math.ceil((B.r + 7) / 5);
   for (let t = 0; t < 70; t++) { const k = t % 2 ? -0.51 : 0.5; for (let i = h0; i <= N - h1; i++) { const p = P[i], a = P[i - 1], b = P[i + 1], x = lerp(p[0], (a[0] + b[0]) / 2, k), z = lerp(p[1], (a[1] + b[1]) / 2, k); if (free(x, z)) { p[0] = x; p[1] = z; } } } /* 一縮一放，轉角變圓但是整條路不會變短 */
-  const path = new Path(P.map(p => [p[0], p[1]])), L_ = path.len, ys = [], apart = (i, j) => Math.hypot(path.P[i][0] - path.P[j][0], path.P[i][1] - path.P[j][1]); for (let i = 0; i <= L_; i += 4) for (let j = i + 48; j <= L_; j += 4) if (apart(i, j) < 11.5) { sore.push(path.dot(i)); return null; }
+  const path = new Path(P.map(p => [p[0], p[1]])), L_ = path.len, ys = [], apart = (i, j) => Math.hypot(path.P[i][0] - path.P[j][0], path.P[i][1] - path.P[j][1]); for (let i = 0; i <= L_; i += 4) for (let j = i + 48; j <= L_; j += 4) if (apart(i, j) < 13.6) { sore.push(path.dot(i)); return null; }
   for (let s = 0, i = 1; s <= L_; s++) { while (i < N && path.cum[i] < s) i++; ys.push(lerp(P[i - 1][2], P[i][2], clamp((s - path.cum[i - 1]) / (path.cum[i] - path.cum[i - 1] || 1), 0, 1))); }
   /* 圓環旁邊是平的，其他地方坡度不超過 most：取貼著目標高度的上下兩條包絡線，走在中間，再磨平 */
   { const a0 = Math.round(A.r + 5), a1 = L_ - Math.round(B.r + 5); for (let i = 0; i <= L_; i++) if (i <= a0) ys[i] = ta(A.x, A.z); else if (i >= a1) ys[i] = tb(B.x, B.z);
     const most = Math.max(steep * 1.1, Math.abs(ys[0] - ys[L_]) / (a1 - a0) * 1.06), ya = ys[0], yb = ys[L_]; for (let i = a0; i <= a1; i++) ys[i] = clamp(ys[i], Math.max(ya - most * (i - a0), yb - most * (a1 - i)), Math.min(ya + most * (i - a0), yb + most * (a1 - i)));
     const hi = ys.slice(), lo = ys.slice(); for (const [i0, i1, d] of [[a0 + 1, a1 + 1, 1], [a1 - 1, a0 - 1, -1]]) for (let i = i0; i !== i1; i += d) { hi[i] = Math.min(hi[i], hi[i - d] + most); lo[i] = Math.max(lo[i], lo[i - d] - most); } const mid = hi.map((v, i) => (v + lo[i]) / 2); for (let t = 0; t < 3; t++) { const was = mid.slice(); for (let i = a0; i < a1; i++) { const r = Math.min(9, i, L_ - i); let a = 0; for (let k = -r; k <= r; k++) a += was[i + k]; mid[i] = a / (2 * r + 1); } } for (let i = 0; i <= L_; i++) ys[i] = mid[i]; }
   const level = s => { const u = clamp(s, 0, L_ - 1e-6), i = Math.floor(u); return lerp(ys[i], ys[i + 1], u - i); };
-  const pass = { A, B, path, level, s0: A.r - 1.3, s1: L_ - B.r + 1.3, bays: [] };
+  const pass = { A, B, path, level, s0: lip(A, PASS.half), s1: L_ - lip(B, PASS.half), bays: [] };
   pass.at = (s, o) => { const p = path.at(s, o), y = lerp(lerp(level(s), ta(p.x, p.z), smooth(A.r + 12, A.r + 1, s)), tb(p.x, p.z), smooth(B.r + 12, B.r + 1, L_ - s)); const d = Math.min(s - pass.s0, pass.s1 - s); return [p.x, y + 0.07 * Math.max(0, 1 - (o / PASS.half) ** 2) * smooth(1, 8, d) - 0.015 * smooth(1.6, 0.9, d), p.z]; };
   /* 觀景台：選外側最空曠、離別段路最遠的地方，把路肩加寬 */
   for (let n = 0; n < Math.min(3, Math.floor(L_ / 260)); n++) {
@@ -79,8 +98,8 @@ function openPass(pass) {
   const M = ROAD_MAP, stamp = (x, z, more) => { const ci = Math.floor(x / M.cell) + M.n / 2, cj = Math.floor(z / M.cell) + M.n / 2; for (let j = -7; j <= 7; j++) for (let i = -7; i <= 7; i++) { const k = (cj + j) * M.n + ci + i, d = Math.max(0, Math.hypot((ci + i - M.n / 2 + 0.5) * M.cell - x, (cj + j - M.n / 2 + 0.5) * M.cell - z) - more) * 10; if (d < M.d[k]) M.d[k] = d; } };
   /* 高度先全部算好再挖，才不會一邊挖、旁邊的圓環一邊往下掉；立在原本地面上的圓環旁邊不挖低 */
   const calm = s => Math.max(A.top ? 0 : smooth(A.r + 10, A.r + 1, s), B.top ? 0 : smooth(B.r + 10, B.r + 1, L_ - s)), Y = range(0, Math.floor(L_ / 1.5), 1).map(i => pass.at(i * 1.5, 0)[1]);
-  for (let i = 0; i < Y.length; i++) { const s = i * 1.5, p = path.at(s, 0), y = Y[i], k = calm(s); if (k < 1) markCut(p.x, p.z, y + 0.4 * k, lerp(PASS.half + 1.1, 1, k)); stamp(p.x, p.z, 0); blockGround(p.x, p.z, p.hd, 4.9, 1.2); for (const e of [-1, 1]) { const w = pass.wide(s, e) - PASS.half; if (w > 0.5) { const q = path.at(s, e * (w + 1)); markCut(q.x, q.z, y, PASS.half); stamp(q.x, q.z, 0); } } }
-  PASS.list.push(pass); addEdge({ A, B, at: pass.at, path, s0: pass.s0, s1: pass.s1, lane: 1.55, gap: 230, country: true }); return pass;
+  for (let i = 0; i < Y.length; i++) { const s = i * 1.5, p = path.at(s, 0), y = Y[i], k = calm(s); if (k < 1) markCut(p.x, p.z, y + 0.4 * k, lerp(PASS.half + 1.1, 1, k)); stamp(p.x, p.z, 0); blockGround(p.x, p.z, p.hd, 6, 1.2); for (const e of [-1, 1]) { const w = pass.wide(s, e) - PASS.half; if (w > 0.5) { const q = path.at(s, e * (w + 1)); markCut(q.x, q.z, y, PASS.half); stamp(q.x, q.z, 0); } } }
+  PASS.list.push(pass); addEdge({ A, B, at: pass.at, path, s0: pass.s0, s1: pass.s1, lane: 1.95, gap: 190, country: true }); return pass;
 }
 /* 擦掉圓環範圍裡原本的標線 */
 function wipePaint(paint, { x, z, r }) {
@@ -117,7 +136,7 @@ function pavePasses() {
   for (const p of PASS.list) pavePass(p, own, bag, plates, lampsAt, paint);
   for (const n of PASS.forks) wipePaint(paint, n);
   for (const n of NET.discs) if (n.top) { /* 橋頭、岔路和村口的圓環 */
-    const { x, z, r, top } = n; roadDisc(list, x, z, r, top, 1.9); blooms(grp(list, x, top(x, z) + 0.25, z, 0), 0, 0, 0, 2.4, 2.4, own, [0xc93f56, 0xd9a63a, 0xf0e2d0], 130); if (n.castle) continue; if (n.wall) { discWall(n, list, low); continue; }
+    const { x, z, r, top } = n; plantedDisc(list, n, top, own); if (n.castle) continue; if (n.wall) { discWall(n, list, low); continue; }
     const rim = (X, Z) => top(X, Z) - 0.03, under = Object.assign({}, n, { arms: n.arms.map(a => Object.assign({}, a, { wide: a.wide.map(w => w * 0.75) })) }); /* 邊緣伸到路面底下，接縫才不會露出來 */
     for (const { P, U } of rimParts(under, [[r - 0.04, rim], [r + 0.42, rim], [r + 1.7, low]], 0.8)) quilt(list, P, U, n.west ? 0x9a7a55 : 0x7f8a55, SK.gravel, [x, z, -1]);
   }
@@ -134,8 +153,8 @@ function discWall(n, list, low) {
 }
 function pavePass(p, own, bag, plates, lampsAt, paint) {
   const { path, at, s0, s1 } = p, W = PASS.half, list = [], n = Math.ceil((s1 - s0) / 2), S = range(0, n, 1).map(i => lerp(s0, s1, i / n)), WALL = PASS_WALL, CAP = PASS_CAP;
-  const st = new Street(0, 1, s0, s1, [[-W, GUTTER, SK.sett], [-3.05, TAR, SK.road], [-1.5, TAR, SK.road], [0, TAR, SK.road], [1.5, TAR, SK.road], [3.05, GUTTER, SK.sett], [W]].map(([o, c, k]) => ({ o, y: 0, c, k })), at, 2); st.build(list);
-  for (let q = s0 + 8; q < s1 - 10; q += 6) mark(paint, st, q, q + 2.8, -0.06, 0.06, LINE_Y); for (let q = s0 + 3; q < s1 - 4; q += 8) for (const w of [-2.92, 2.92]) mark(paint, st, q, Math.min(q + 8, s1 - 3), w - 0.05, w + 0.05, LINE_W);
+  const st = new Street(0, 1, s0, s1, [[-W, GUTTER, SK.sett], [0.55 - W, TAR, SK.road], [-W / 2, TAR, SK.road], [0, TAR, SK.road], [W / 2, TAR, SK.road], [W - 0.55, GUTTER, SK.sett], [W]].map(([o, c, k]) => ({ o, y: 0, c, k })), at, 2); st.build(list);
+  for (let q = s0 + 8; q < s1 - 10; q += 6) mark(paint, st, q, q + 2.8, -0.06, 0.06, LINE_Y); for (let q = s0 + 3; q < s1 - 4; q += 8) for (const w of [0.75 - W, W - 0.75]) mark(paint, st, q, Math.min(q + 8, s1 - 3), w - 0.05, w + 0.05, LINE_W);
   const shut = s => { const [x, , z] = at(s, 0), end = n => n.wall || n.castle ? 0 : 3.1; return s < s0 + end(p.A) || s > s1 - end(p.B) || PASS.forks.some(f => Math.hypot(f.x - x, f.z - z) < LOOP_R + (f.wall ? -0.6 : 2.5)); }, sides = {};
   for (const e of [-1, 1]) {
     /* 每兩公尺看一次外側：路比地面高就砌牆，山壁比路高就砌擋土牆，差不多高就是草坡 */

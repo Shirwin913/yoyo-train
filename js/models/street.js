@@ -2,7 +2,7 @@
 'use strict';
 
 /* ---------- 小鎮地圖：1 公尺一格。1 是鋪面、3 是房子，不長草；2 是院子，只長草 ---------- */
-const TOWN_MAP = { n: 900, c: null, x: 0, z: 0 };
+const TOWN_MAP = { n: 1000, c: null, x: 0, z: 0 };
 function resetTownMap(x, z) { TOWN_MAP.c = new Uint8Array(TOWN_MAP.n ** 2); TOWN_MAP.x = x - TOWN_MAP.n / 2; TOWN_MAP.z = z - TOWN_MAP.n / 2; }
 function townSpot(x, z) {
   const M = TOWN_MAP; if (!M.c) return 0;
@@ -184,7 +184,7 @@ function trafficPole(list, lit, p, ry, armRy, reach, pedRy) {
   F(as(SK.iron, lathe([[0.2, 0], [0.2, 0.08], [0.13, 0.16], [0.115, 0.5], [0.095, 3], [0.08, up + 0.25], [0.05, up + 0.32], [0, up + 0.33]], 16)), ir);
   F(as(SK.iron, tube([[0, up - 0.55, 0], [ax * 0.5, up - 0.12, az * 0.5], [ax * 1.4, up, az * 1.4], [ax * reach, up + 0.03, az * reach]], 0.052, 10)), ir);
   F(as(SK.iron, RB(0.32, 0.46, 0.24, 0.03)), 0x6d7672, 0, 1.25, 0, 0, ry, 0);
-  const heads = [[ax * (reach - 0.62), up - 0.06, az * (reach - 0.62), true], [0, 3.3, 0, false]];
+  const heads = [...[0.62, 3.9].map(k => [ax * (reach - k), up - 0.06, az * (reach - k), true]), [0, 3.3, 0, false]];
   for (const [X, Y, Z, lie] of heads) {
     const nx = Math.sin(ry) * 0.17, nz = Math.cos(ry) * 0.17; signalHead(F, X + nx, Y, Z + nz, ry, lie);
     [-0.35, 0, 0.35].forEach((a, i) => { const g = Sp(0.135, 16, 10).scale(1, 1, 0.35), u = lie ? a : 0, v = lie ? 0 : -a; g.rotateY(ry).translate(p[0] + X + nx + Math.sin(ry) * 0.1 + Math.cos(ry) * u, p[1] + Y + v, p[2] + Z + nz + Math.cos(ry) * 0.1 - Math.sin(ry) * u); lit[i].push([g, 0]); });
